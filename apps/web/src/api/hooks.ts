@@ -78,13 +78,13 @@ export const useTasks = (filters: TaskFilters = {}, enabled = true) =>
     enabled,
   });
 
-/** Team list; only managers may load it (users get an empty list). */
+/** Team list; only roles that see the whole portfolio may load it. */
 export function useMembers() {
-  const { isManager } = useAuth();
+  const { canViewPortfolio } = useAuth();
   return useQuery({
     queryKey: ['members'],
     queryFn: () => get<MemberWithWorkload[]>('/members'),
-    enabled: isManager,
+    enabled: canViewPortfolio,
   });
 }
 

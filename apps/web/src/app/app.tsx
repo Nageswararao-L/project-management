@@ -8,7 +8,6 @@ import {
   SunOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { USER_ROLE_LABELS } from '@pm/shared';
 import {
   Button,
   Dropdown,
@@ -18,7 +17,6 @@ import {
   Result,
   Space,
   Spin,
-  Tag,
   Tooltip,
   Typography,
   theme,
@@ -27,6 +25,7 @@ import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { RoleTag } from '../components/tags';
 import { DashboardPage } from '../pages/DashboardPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ProjectDetailPage } from '../pages/ProjectDetailPage';
@@ -34,21 +33,19 @@ import { ProjectsPage } from '../pages/ProjectsPage';
 import { TasksPage } from '../pages/TasksPage';
 import { TeamPage } from '../pages/TeamPage';
 
-const navItems = (isManager: boolean) => [
+const navItems = (portfolio: boolean, manage: boolean) => [
   { key: '/dashboard', icon: <DashboardOutlined />, label: 'Dashboard' },
   {
     key: '/projects',
     icon: <ProjectOutlined />,
-    label: isManager ? 'Projects' : 'My projects',
+    label: portfolio ? 'Projects' : 'My projects',
   },
   {
     key: '/tasks',
     icon: <CheckSquareOutlined />,
-    label: isManager ? 'Tasks' : 'My tasks',
+    label: portfolio ? 'Tasks' : 'My tasks',
   },
-  ...(isManager
-    ? [{ key: '/team', icon: <TeamOutlined />, label: 'Team' }]
-    : []),
+  ...(manage ? [{ key: '/team', icon: <TeamOutlined />, label: 'Team' }] : []),
 ];
 
 interface Props {
@@ -59,7 +56,7 @@ interface Props {
 export function App({ darkMode, onToggleDarkMode }: Props) {
   const { pathname } = useLocation();
   const { token } = theme.useToken();
-  const { user, loading, isManager, logout } = useAuth();
+  const { user, loading, canManage, canViewPortfolio, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
 
   if (loading) {
@@ -71,7 +68,7 @@ export function App({ darkMode, onToggleDarkMode }: Props) {
   }
   if (!user) return <LoginPage />;
 
-  const NAV = navItems(isManager);
+  const NAV = navItems(canViewPortfolio, canManage);
   const selected =
     NAV.find((n) => pathname.startsWith(n.key))?.key ?? '/dashboard';
 
@@ -142,12 +139,7 @@ export function App({ darkMode, onToggleDarkMode }: Props) {
                 >
                   <Space>
                     <MemberAvatar member={user} />
-                    <Tag
-                      color={isManager ? 'gold' : 'blue'}
-                      style={{ marginInlineEnd: 0 }}
-                    >
-                      {USER_ROLE_LABELS[user.role]}
-                    </Tag>
+                    <RoleTag role={user.role} />
                   </Space>
                 </Button>
               </Dropdown>
@@ -164,7 +156,7 @@ export function App({ darkMode, onToggleDarkMode }: Props) {
             <Route
               path="/team"
               element={
-                isManager ? <TeamPage /> : <Navigate to="/dashboard" replace />
+                canManage ? <TeamPage /> : <Navigate to="/dashboard" replace />
               }
             />
             <Route

@@ -45,9 +45,11 @@ export function TaskFormDrawer({
   const { data: projects = [] } = useProjects();
   const { data: members = [] } = useMembers();
   const save = useSaveTask();
-  const { isManager } = useAuth();
+  const { user, canManage } = useAuth();
+  // Finance Manager and CEO can open any task but not change it.
+  const readOnly = !canManage && task?.assigneeId !== user?.id;
   // Users can open their own tasks but only change status and progress.
-  const limited = !isManager;
+  const limited = !canManage && !readOnly;
 
   const selectedProjectId = Form.useWatch('projectId', form);
   const status = Form.useWatch('status', form);
@@ -102,17 +104,27 @@ export function TaskFormDrawer({
 
   return (
     <Drawer
-      title={limited ? 'Update my task' : task ? 'Edit task' : 'New task'}
+      title={
+        readOnly
+          ? 'Task details'
+          : limited
+            ? 'Update my task'
+            : task
+              ? 'Edit task'
+              : 'New task'
+      }
       size={560}
       open={open}
       onClose={onClose}
       destroyOnHidden
       extra={
         <Space>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="primary" loading={save.isPending} onClick={submit}>
-            {task ? 'Save changes' : 'Create task'}
-          </Button>
+          <Button onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</Button>
+          {!readOnly && (
+            <Button type="primary" loading={save.isPending} onClick={submit}>
+              {task ? 'Save changes' : 'Create task'}
+            </Button>
+          )}
         </Space>
       }
     >
@@ -120,8 +132,16 @@ export function TaskFormDrawer({
         form={form}
         layout="vertical"
         requiredMark="optional"
-        disabled={limited}
+        disabled={limited || readOnly}
       >
+        {readOnly && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="You can view this task but not change it."
+          />
+        )}
         {limited && (
           <Alert
             type="info"
@@ -183,7 +203,7 @@ export function TaskFormDrawer({
               rules={[{ required: true }]}
             >
               <Select
-                disabled={false}
+                disabled={readOnly}
                 options={TASK_STATUS_OPTIONS}
                 onChange={(value: TaskStatus) => {
                   if (value === TaskStatus.Done)

@@ -49,7 +49,7 @@ import { formatDate, relativeDays } from '../utils/format';
 export function DashboardPage() {
   const { data, isLoading, error } = useDashboard();
   const navigate = useNavigate();
-  const { user, isManager } = useAuth();
+  const { user, canManage, canViewPortfolio } = useAuth();
   const [editing, setEditing] = useState<Task | null>(null);
 
   if (error) {
@@ -101,7 +101,7 @@ export function DashboardPage() {
   return (
     <Flex vertical gap={16}>
       <Typography.Title level={3} style={{ margin: 0 }}>
-        {isManager ? 'Dashboard' : `Welcome, ${user?.name}`}
+        {canViewPortfolio ? 'Dashboard' : `Welcome, ${user?.name}`}
       </Typography.Title>
 
       <Row gutter={[16, 16]}>
@@ -319,7 +319,7 @@ export function DashboardPage() {
       </Row>
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} xl={isManager ? 14 : 24}>
+        <Col xs={24} xl={canViewPortfolio ? 14 : 24}>
           <Card
             title={
               <>
@@ -374,11 +374,11 @@ export function DashboardPage() {
             />
           </Card>
         </Col>
-        {isManager && (
+        {canViewPortfolio && (
           <Col xs={24} xl={10}>
             <Card
               title="Team workload (open tasks)"
-              extra={<Link to="/team">Team</Link>}
+              extra={canManage ? <Link to="/team">Team</Link> : undefined}
             >
               {data.workload.length ? (
                 <BarRows

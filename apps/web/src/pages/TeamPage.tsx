@@ -5,6 +5,8 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import {
+  canAssignRole,
+  canEditMember,
   type MemberInput,
   type MemberWithWorkload,
   USER_ROLE_LABELS,
@@ -30,6 +32,7 @@ import { useEffect, useState } from 'react';
 import { useDeleteMember, useMembers, useSaveMember } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { RoleTag } from '../components/tags';
 
 const ROLE_OPTIONS = Object.values(UserRole).map((value) => ({
   value,
@@ -49,6 +52,9 @@ function MemberModal({
   const save = useSaveMember();
   const { user } = useAuth();
   const isSelf = member?.id === user?.id;
+  const roleOptions = ROLE_OPTIONS.filter(
+    (o) => !!user && canAssignRole(user.role, o.value),
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -115,7 +121,7 @@ function MemberModal({
               : 'Managers see and manage everything. Users only see the tasks assigned to them.'
           }
         >
-          <Select options={ROLE_OPTIONS} disabled={isSelf} />
+          <Select options={roleOptions} disabled={isSelf} />
         </Form.Item>
         <Form.Item
           name="password"
@@ -200,9 +206,7 @@ export function TeamPage() {
               onFilter: (value, m) => m.role === value,
               render: (role: UserRole, m) => (
                 <Space size={4}>
-                  <Tag color={role === UserRole.Manager ? 'gold' : 'blue'}>
-                    {USER_ROLE_LABELS[role]}
-                  </Tag>
+                  <RoleTag role={role} />
                   {!m.hasLogin && (
                     <Tooltip title="No password set: this person cannot sign in">
                       <Tag>No sign-in</Tag>
@@ -249,28 +253,29 @@ export function TeamPage() {
               key: 'actions',
               width: 90,
               align: 'right',
-              render: (_, m) => (
-                <Space size={0}>
-                  <Tooltip title="Edit">
-                    <Button
-                      type="text"
-                      icon={<EditOutlined />}
-                      onClick={() => setModal({ open: true, member: m })}
-                    />
-                  </Tooltip>
-                  {m.id !== user?.id && (
-                    <Popconfirm
-                      title={`Remove ${m.name}?`}
-                      description="Their tasks and projects become unassigned."
-                      okText="Remove"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => deleteMember.mutateAsync(m.id)}
-                    >
-                      <Button type="text" danger icon={<DeleteOutlined />} />
-                    </Popconfirm>
-                  )}
-                </Space>
-              ),
+              render: (_, m) =>
+                user && canEditMember(user.role, m.role) ? (
+                  <Space size={0}>
+                    <Tooltip title="Edit">
+                      <Button
+                        type="text"
+                        icon={<EditOutlined />}
+                        onClick={() => setModal({ open: true, member: m })}
+                      />
+                    </Tooltip>
+                    {m.id !== user?.id && (
+                      <Popconfirm
+                        title={`Remove ${m.name}?`}
+                        description="Their tasks and projects become unassigned."
+                        okText="Remove"
+                        okButtonProps={{ danger: true }}
+                        onConfirm={() => deleteMember.mutateAsync(m.id)}
+                      >
+                        <Button type="text" danger icon={<DeleteOutlined />} />
+                      </Popconfirm>
+                    )}
+                  </Space>
+                ) : null,
             },
           ]}
         />

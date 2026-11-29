@@ -55,7 +55,7 @@ import { durationDays, formatDate, relativeDays } from '../utils/format';
 export function ProjectDetailPage() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
-  const { isManager } = useAuth();
+  const { canManage } = useAuth();
   const { data: project, isLoading, error } = useProject(id);
   const { data: tasks = [], isLoading: tasksLoading } = useTasks(
     { projectId: id },
@@ -113,7 +113,7 @@ export function ProjectDetailPage() {
             <HealthBadge health={project.health} />
           </Space>
         </Flex>
-        {isManager && (
+        {canManage && (
           <Space wrap>
             <Button
               icon={<EditOutlined />}
@@ -270,7 +270,7 @@ export function ProjectDetailPage() {
                 <KanbanBoard
                   tasks={tasks}
                   onEdit={openTask}
-                  onAdd={isManager ? addTask : undefined}
+                  onAdd={canManage ? addTask : undefined}
                 />
               ),
             },

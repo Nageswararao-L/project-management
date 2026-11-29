@@ -12,6 +12,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { useUpdateTaskStatus } from '../api/hooks';
+import { useAuth } from '../auth/AuthContext';
 import { formatDate } from '../utils/format';
 import { MemberAvatar } from './MemberAvatar';
 import { PriorityTag, TASK_STATUS_HEX } from './tags';
@@ -26,6 +27,7 @@ interface Props {
 export function KanbanBoard({ tasks, showProject, onEdit, onAdd }: Props) {
   const { token } = theme.useToken();
   const updateStatus = useUpdateTaskStatus();
+  const { user, canManage } = useAuth();
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null);
 
   const drop = (status: TaskStatus, event: React.DragEvent) => {
@@ -85,7 +87,7 @@ export function KanbanBoard({ tasks, showProject, onEdit, onAdd }: Props) {
                 size="small"
                 className="kanban-card"
                 hoverable
-                draggable
+                draggable={canManage || task.assigneeId === user?.id}
                 onDragStart={(e) =>
                   e.dataTransfer.setData('text/plain', String(task.id))
                 }

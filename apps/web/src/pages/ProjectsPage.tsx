@@ -56,7 +56,7 @@ const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS);
 
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const { isManager } = useAuth();
+  const { canManage, canViewPortfolio } = useAuth();
   const [filters, setFilters] = useState<ProjectFilters>({});
   const [view, setView] = useState<'table' | 'timeline'>('table');
   const [drawer, setDrawer] = useState<{ open: boolean; project?: Project }>({
@@ -191,7 +191,7 @@ export function ProjectsPage() {
       ),
     },
   ];
-  const columns = isManager
+  const columns = canManage
     ? allColumns
     : allColumns.filter((c) => c.key !== 'actions');
 
@@ -199,7 +199,7 @@ export function ProjectsPage() {
     <Flex vertical gap={16}>
       <Flex justify="space-between" align="center" wrap gap={8}>
         <Typography.Title level={3} style={{ margin: 0 }}>
-          {isManager ? 'Projects' : 'My projects'}
+          {canViewPortfolio ? 'Projects' : 'My projects'}
         </Typography.Title>
         <Space wrap>
           <Segmented
@@ -214,7 +214,7 @@ export function ProjectsPage() {
               },
             ]}
           />
-          {isManager && (
+          {canManage && (
             <Button
               type="primary"
               icon={<PlusOutlined />}
