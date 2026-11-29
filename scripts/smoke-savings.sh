@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# End-to-end check of project savings and the approval flow against a running API.
+#
+# Needs a FRESH database with the demo data (SEED_DEMO_DATA=true), because it moves
+# the demo projects through the approval flow and deletes two of them. Use a
+# throwaway database, never your real one, e.g.:
+#   DB_NAME=PmSavingsCheck PORT=3100 SEED_DEMO_DATA=true npx nx serve api
+#   bash scripts/smoke-savings.sh
+#
+# Exits non-zero at the first failed check and says which one failed.
+set -u
+
+BASE="${BASE:-http://localhost:3100/api}"
+PASSWORD="Password@123"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+STATUS=""
+BODY=""
+
+fail() {
+  echo "FAILED: $1" >&2
+  [ -n "${STATUS:-}" ] && echo "  last response: HTTP $STATUS $BODY" >&2
+  exit 1
+}
+
+pass() { echo "ok: $1"; }
+
+# call METHOD PATH TOKEN [JSON] -> sets STATUS and BODY
+call() {
+  local method="$1" path="$2" token="$3" data="${4:-}" out
+  local args=(-s -w $'\n%{http_code}' -X "$method" "$BASE$path")
+  [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
+  [ -n "$data" ] && args+=(-H 'Content-Type: application/json' -d "$data")
+  out="$(curl "${args[@]}")" || fail "curl $method $path could not reach $BASE"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+}
+
+# js EXPR -> evaluates EXPR with the last response parsed as `b`
+js() {
+  B="$BODY" node -e "const b = JSON.parse(process.env.B); const r = ($1); console.log(r === undefined ? '' : r);" \
+    || fail "could not read '$1' from the response"
+}
+
+expect_status() { # STATUS... , description
+  local want="$1" what="$2"
+  [ "$STATUS" = "$want" ] || fail "$what: expected HTTP $want"
+}
+
+expect_stage() { # expected stage, description (reads a project from BODY)
+  local got
+  got="$(js 'b.savings.stage')"
+  [ "$got" = "$1" ] || fail "$2: expected stage $1, got '$got'"
+}
+
+login() { # email -> token
+  call POST /auth/login "" "{\"email\":\"$1\",\"password\":\"$PASSWORD\"}"
+  case "$STATUS" in 200 | 201) ;; *) return 0 ;; esac
+  js 'b.accessToken'
+}
+
+# project_id CODE -> id (from the project list, never hard-coded)
+project_id() {
+  call GET /projects "$AARAV"
+  expect_status 200 "list projects"
+  js "(b.find((p) => p.code === '$1') || {}).id"
+}
+
+echo "Smoke test against $BASE"
+
+AARAV="$(login aarav.patel@example.com)"
+ANITA="$(login anita.desai@example.com)"
+VIKRAM="$(login vikram.shah@example.com)"
+MEERA="$(login meera.iyer@example.com)"
+PRIYA="$(login priya.sharma@example.com)"
+for t in "$AARAV" "$ANITA" "$VIKRAM" "$MEERA" "$PRIYA"; do
+  [ -n "$t" ] || fail "login: a demo account could not sign in (is this a fresh demo database?)"
+done
+
+CRM="$(project_id CRM-01)"
+MOB="$(project_id MOB-02)"
+ERP="$(project_id ERP-03)"
+WEB="$(project_id WEB-04)"
+SEC="$(project_id SEC-05)"
+for id in "$CRM" "$MOB" "$ERP" "$WEB" "$SEC"; do
+  [ -n "$id" ] || fail "demo projects CRM-01..SEC-05 not all found (is this a fresh demo database?)"
+done
+pass "signed in and found the demo projects"
+
+# 1. Users never receive savings ---------------------------------------------
+for path in /projects "/projects/$CRM" "/projects?approvalStage=APPROVED" /dashboard; do
+  call GET "$path" "$PRIYA"
+  expect_status 200 "1. Priya GET $path"
+  case "$BODY" in
+    *'"savings"'*) fail "1. Priya's response to GET $path contains savings" ;;
+  esac
+done
+call GET "/projects/$CRM/savings/history" "$PRIYA"
+expect_status 403 "1. Priya GET savings history"
+pass "1. Users get no savings data and no history (403)"
+
+# 2. MOB-02: CEO too early, then Finance, then CEO ------------------------------
+call POST "/projects/$MOB/savings/approve" "$MEERA"
+expect_status 403 "2. CEO approving while waiting for Finance"
+call POST "/projects/$MOB/savings/approve" "$VIKRAM"
+expect_status 200 "2. Finance approves"
+expect_stage WAITING_CEO "2. after Finance"
+call POST "/projects/$MOB/savings/approve" "$MEERA"
+expect_status 200 "2. CEO approves"
+expect_stage APPROVED "2. after CEO"
+pass "2. MOB-02 goes WAITING_FINANCE -> WAITING_CEO -> APPROVED, CEO refused early"
+
+# 3. Saving the same figures or only a name keeps an approval ---------------------
+call GET "/projects/$CRM" "$AARAV"
+expect_status 200 "3. read CRM-01"
+FIGURES="$(js 'JSON.stringify({manualHoursPerMonth: b.savings.manualHoursPerMonth, systemHoursPerMonth: b.savings.systemHoursPerMonth, costPerHour: b.savings.costPerHour, systemCostPerMonth: b.savings.systemCostPerMonth})')"
+NAME="$(js 'b.name')"
+call PATCH "/projects/$CRM" "$AARAV" "$FIGURES"
+expect_status 200 "3. PATCH CRM-01 with its current figures"
+expect_stage APPROVED "3. same figures"
+call PATCH "/projects/$CRM" "$AARAV" "{\"name\":\"$NAME (renamed)\"}"
+expect_status 200 "3. PATCH CRM-01 with only a new name"
+expect_stage APPROVED "3. new name only"
+pass "3. Same figures and a rename leave CRM-01 APPROVED"
+
+# 4. Changing a figure restarts approval ----------------------------------------------
+call PATCH "/projects/$CRM" "$AARAV" '{"costPerHour":null}'
+expect_status 200 "4. PATCH CRM-01 costPerHour null"
+expect_stage NOT_SENT "4. after clearing costPerHour"
+call GET "/projects/$CRM/savings/history" "$AARAV"
+expect_status 200 "4. CRM-01 history"
+[ "$(js 'b[0].action')" = "RESTARTED" ] || fail "4. newest CRM-01 history entry should be RESTARTED, got '$(js 'b[0].action')'"
+call POST "/projects/$CRM/savings/send" "$AARAV"
+expect_status 400 "4. send with a missing cost per hour"
+case "$BODY" in
+  *"Fill in"*) ;;
+  *) fail "4. send refusal should say 'Fill in…'" ;;
+esac
+pass "4. Clearing a figure restarts approval (RESTARTED) and a send without it gets 400"
+
+# 5. SEC-05: wrong step refused, right step rejects with a reason ----------------------
+call POST "/projects/$SEC/savings/reject" "$VIKRAM" '{"reason":"Not my step"}'
+expect_status 403 "5. Finance rejecting at step 1"
+call POST "/projects/$SEC/savings/reject" "$ANITA" '{"reason":"Hours look too high"}'
+expect_status 200 "5. Manager rejects at step 1"
+expect_stage NOT_SENT "5. after rejection"
+call GET "/projects/$SEC/savings/history" "$ANITA"
+expect_status 200 "5. SEC-05 history"
+[ "$(js 'b[0].action + ":" + b[0].step + ":" + b[0].comment')" = "REJECTED:1:Hours look too high" ] \
+  || fail "5. newest SEC-05 history entry should be REJECTED step 1 'Hours look too high'"
+pass "5. SEC-05 rejected by the Manager with a reason, wrong step refused"
+
+# 6. Race: two Finance approvals at once on ERP-03 -------------------------------------
+call POST "/projects/$ERP/savings/send" "$AARAV"
+expect_status 200 "6. Aarav sends ERP-03"
+call POST "/projects/$ERP/savings/approve" "$ANITA"
+expect_status 200 "6. Anita approves ERP-03 at step 1"
+expect_stage WAITING_FINANCE "6. ERP-03 after step 1"
+for n in 1 2; do
+  curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/projects/$ERP/savings/approve" \
+    -H "Authorization: Bearer $VIKRAM" > "$TMP/race$n" &
+done
+wait
+R1="$(cat "$TMP/race1")"
+R2="$(cat "$TMP/race2")"
+OK=0
+OTHER=0
+for r in "$R1" "$R2"; do
+  case "$r" in
+    2??) OK=$((OK + 1)) ;;
+    409 | 403) OTHER=$((OTHER + 1)) ;;
+  esac
+done
+[ "$OK" = 1 ] && [ "$OTHER" = 1 ] || fail "6. race: expected one 2xx and one 409/403, got $R1 and $R2"
+call GET "/projects/$ERP/savings/history" "$AARAV"
+expect_status 200 "6. ERP-03 history"
+STEP2="$(js "b.filter((e) => e.action === 'APPROVED' && e.step === 2).length")"
+[ "$STEP2" = 1 ] || fail "6. ERP-03 history should have exactly one step-2 APPROVED, found $STEP2"
+pass "6. Parallel Finance approvals: one wins ($R1/$R2), one step-2 APPROVED in history"
+
+# 7. Deleting ------------------------------------------------------------------------------
+call DELETE "/projects/$CRM" "$AARAV"
+expect_status 204 "7. delete CRM-01 (NOT_SENT)"
+call DELETE "/projects/$WEB" "$AARAV"
+expect_status 400 "7. delete WEB-04 (APPROVED)"
+case "$BODY" in
+  *Cancelled*) ;;
+  *) fail "7. WEB-04 deletion refusal should mention Cancelled" ;;
+esac
+pass "7. NOT_SENT project deleted (204), APPROVED one refused (400)"
+
+# 8. Dashboard -------------------------------------------------------------------------------
+call GET /dashboard "$MEERA"
+expect_status 200 "8. dashboard as Meera"
+WAITING_ME="$(js 'b.savings.waitingForMe')"
+[ "${WAITING_ME:-0}" -ge 1 ] || fail "8. Meera's savings.waitingForMe should be >= 1, got '$WAITING_ME'"
+call GET /dashboard "$AARAV"
+expect_status 200 "8. dashboard as Aarav"
+ACHIEVED="$(js 'b.savings.approvedAchieved.projects')"
+EXPECTED="$(js 'b.savings.approvedExpected.projects')"
+[ "$ACHIEVED" = 1 ] || fail "8. approvedAchieved.projects should be 1 (WEB-04), got '$ACHIEVED'"
+[ "$EXPECTED" = 1 ] || fail "8. approvedExpected.projects should be 1 (MOB-02), got '$EXPECTED'"
+pass "8. Dashboard totals and Meera's waiting-for-me count"
+
+echo "All savings checks passed"

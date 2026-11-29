@@ -7,10 +7,10 @@ break them into tasks, track status and progress, and see which projects are at 
 
 ## Features
 
-- **Sign-in with two access levels**
-  - **Manager** – sees and manages everything: all projects, all tasks, the team.
-  - **User** – sees only the tasks assigned to them (and the projects those tasks
-    belong to) and can update the status and progress of those tasks.
+- **Sign-in with five roles** – Admin, Manager, Finance Manager, CEO and User (see
+  [Roles and permissions](#roles-and-permissions)). A User sees only the tasks assigned
+  to them (and the projects those tasks belong to) and can update the status and progress
+  of those tasks; everyone else sees the whole portfolio.
 
 - **Dashboard** – project/task counts, overdue tasks, upcoming deadlines (next 14 days),
   projects needing attention and team workload.
@@ -22,6 +22,8 @@ break them into tasks, track status and progress, and see which projects are at 
 - **Tasks** – all tasks across projects with filters (project, assignee, status,
   priority, overdue only); change status inline or by dragging cards.
 - **Team** – team members with open/overdue task counts and managed projects.
+- **Project savings** – hours and USD a project saves per month and per year, signed off
+  by the Manager, the Finance Manager and the CEO (see [Savings and approval](#savings-and-approval)).
 - Light and dark theme.
 
 ### Business rules
@@ -36,8 +38,57 @@ break them into tasks, track status and progress, and see which projects are at 
 | **Health**: `Closed` (completed/cancelled) · `Overdue` (end date passed) · `At risk` (on hold, has overdue tasks, or progress > 15 points behind time elapsed) · otherwise `On track` | `libs/shared`     |
 | Removing a team member unassigns their tasks/projects                                                                                                                                 | API               |
 | Users only ever receive their own tasks; other tasks/projects return 404                                                                                                              | API               |
-| Only managers can create/edit/delete projects, tasks and team members                                                                                                                 | API + UI          |
-| A manager can't demote, deactivate or delete their own account                                                                                                                        | API + UI          |
+| Only Admins and Managers can create/edit/delete projects, tasks and team members                                                                                                      | API + UI          |
+| Nobody can lower their own role, deactivate or delete their own account                                                                                                               | API + UI          |
+| Only an Admin can give, remove or edit the Admin, Finance Manager and CEO roles and those accounts                                                                                    | API + UI          |
+| The last active Finance Manager or CEO can't be deactivated, deleted or given another role                                                                                            | API + UI          |
+| Savings figures are never sent to Users (project, list, dashboard, history)                                                                                                           | API               |
+| Savings need manual hours, system hours and cost per hour before they can be sent; the sender can't approve step 1                                                                    | API               |
+| Editing the figures of waiting or approved savings restarts approval (back to _Not sent_)                                                                                             | API               |
+| A project with waiting or approved savings can't be deleted (set it to Cancelled)                                                                                                     | API               |
+| Cancelled projects are left out of the savings totals                                                                                                                                 | API               |
+
+## Roles and permissions
+
+| Can…                                           | Admin | Manager           | Finance Manager | CEO         | User                     |
+| ---------------------------------------------- | :---: | :---------------: | :-------------: | :---------: | :----------------------: |
+| See all projects and tasks                     |   ✓   |         ✓         |   ✓ read-only   | ✓ read-only |      own tasks only      |
+| Create / edit / delete projects and tasks      |   ✓   |         ✓         |        –        |      –      | own task status/progress |
+| Team page: add people, set passwords           |   ✓   |         ✓         |        –        |      –      |            –             |
+| Give or remove Admin / Finance Mgr / CEO roles |   ✓   |         –         |        –        |      –      |            –             |
+| See savings (project page, list, dashboard)    |   ✓   |         ✓         |        ✓        |      ✓      |            –             |
+| Enter savings figures                          |   ✓   |         ✓         |        –        |      –      |            –             |
+| Send for approval                              |   ✓   | project lead only |        –        |      –      |            –             |
+| Approve / reject step 1 (not their own send)   |   ✓   |         ✓         |        –        |      –      |            –             |
+| Approve / reject step 2                        |   –   |         –         |        ✓        |      –      |            –             |
+| Approve / reject step 3                        |   –   |         –         |        –        |      ✓      |            –             |
+
+Finance Managers and the CEO see the portfolio Dashboard like a Manager, without edit
+buttons. Only an Admin can edit, reset the password of, deactivate or delete an account
+that holds the Admin, Finance Manager or CEO role.
+
+## Savings and approval
+
+Each project can record four monthly figures: manual hours, system hours, cost per hour
+(USD) and system cost per month (USD). The app calculates the hours and money saved per
+month and per year.
+
+```
+Not sent ──Send──▶ Waiting: Manager ──▶ Waiting: Finance ──▶ Waiting: CEO ──▶ Approved (locked)
+                         │                     │                   │
+                         └──── Reject (reason required) ───────────┴──▶ Not sent
+Edit any figure in any state other than Not sent ──▶ Not sent (approval restarts)
+```
+
+- The **project lead** (the project's manager, who must be an active Admin or Manager)
+  sends the figures; an Admin can send too. Manual hours, system hours and cost per hour
+  are required.
+- Step 1: any active Manager or Admin other than the sender. Step 2: any active Finance
+  Manager. Step 3: any active CEO.
+- Every send, approval, rejection and restart is kept in the project's approval history
+  (who, when, the figures at that moment and the rejection reason).
+- The Dashboard splits the totals into _Approved – achieved_ (completed projects),
+  _Approved – expected_, _Waiting for approval_ and _Not sent_.
 
 ## Project structure
 
@@ -96,7 +147,7 @@ Docker Desktop shows the app as **project-management** with three containers:
 
 **Settings** – copy `.env.docker.example` to `.env` and edit it to change the web port,
 the SQL Server password, the sign-in secret (`JWT_SECRET` – set a long random value),
-turn off demo data, or create your own first manager (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+turn off demo data, or create your own first Admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
 Then run `docker compose up -d` again.
 
 **Connect with SSMS / Azure Data Studio** – server `localhost,14330`, login `sa`,
@@ -151,7 +202,7 @@ Prerequisites: Node.js 20+ and a SQL Server 2022 instance.
    | `SEED_DEMO_DATA`                                | `true` in example     | Insert sample projects, tasks and team into an empty database          |
    | `JWT_SECRET`                                    | dev secret            | Secret used to sign sign-in tokens (**required in production**)        |
    | `JWT_EXPIRES_IN`                                | `12h`                 | How long a sign-in lasts                                               |
-   | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | –                     | Creates the first manager account on startup if no manager can sign in |
+   | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | –                     | Creates the first Admin account on startup if no Admin can sign in     |
    | `PORT`                                          | `3000`                | API port                                                               |
    | `CORS_ORIGIN`                                   | all                   | Comma-separated allowed origins                                        |
 
@@ -169,13 +220,21 @@ Prerequisites: Node.js 20+ and a SQL Server 2022 instance.
 
 With `SEED_DEMO_DATA=true` every demo account uses the password `Password@123`:
 
-| Email                                                                                                     | Access  |
-| --------------------------------------------------------------------------------------------------------- | ------- |
-| `aarav.patel@example.com`, `anita.desai@example.com`                                                      | Manager |
-| `priya.sharma@example.com`, `rahul.verma@example.com`, `sneha.reddy@example.com`, `kiran.rao@example.com` | User    |
+| Email                                                                                                     | Access          |
+| --------------------------------------------------------------------------------------------------------- | --------------- |
+| `aarav.patel@example.com`                                                                                 | Admin           |
+| `anita.desai@example.com`                                                                                 | Manager         |
+| `vikram.shah@example.com`                                                                                 | Finance Manager |
+| `meera.iyer@example.com`                                                                                  | CEO             |
+| `priya.sharma@example.com`, `rahul.verma@example.com`, `sneha.reddy@example.com`, `kiran.rao@example.com` | User            |
+
+Demo data is inserted only into an empty database. If you already ran an older version,
+the new accounts (and the demo savings) appear only after you delete the database and
+start fresh: `docker compose down -v` (or `npm run db:down`, remove the SQL Server
+volume, then `npm run db:up`) and start the app again.
 
 For a real database, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first start;
-that manager then adds the team under **Team** and sets each person's password and access.
+that Admin then adds the team under **Team** and sets each person's password and access.
 
 ## Scripts
 
@@ -192,14 +251,15 @@ that manager then adds the team under **Team** and sets each person's password a
 ## API overview
 
 All endpoints except login and health need an `Authorization: Bearer <token>` header.
-Endpoints marked _manager_ return 403 for users; list endpoints return only the
+Endpoints marked _manager_ need the Admin or Manager role; the savings endpoints need
+Admin, Manager, Finance Manager or CEO. Other callers get 403; list endpoints return only the
 user's own data.
 
 | Method                      | Path                                                                                      | Description                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | POST                        | `/api/auth/login`                                                                         | Sign in with email + password, returns a token                         |
 | GET                         | `/api/auth/me`                                                                            | The signed-in member                                                   |
-| GET                         | `/api/dashboard`                                                                          | Dashboard summary (users: their own tasks)                             |
+| GET                         | `/api/dashboard`                                                                          | Dashboard summary (users: their own tasks; `savings` for non-users)    |
 | GET                         | `/api/projects?search=&status=&priority=&health=&managerId=`                              | Projects with progress & health                                        |
 | GET / POST / PATCH / DELETE | `/api/projects/:id`                                                                       | Project CRUD (delete cascades to tasks); writes _manager_              |
 | GET                         | `/api/tasks?projectId=&assigneeId=&status=&priority=&search=&overdue=true&dueWithinDays=` | Tasks                                                                  |
@@ -207,6 +267,11 @@ user's own data.
 | PATCH                       | `/api/tasks/:id`                                                                          | Update a task (users: only `status` and `progress` of their own tasks) |
 | PATCH                       | `/api/tasks/:id/status`                                                                   | Change only the status (Kanban)                                        |
 | GET / POST / PATCH / DELETE | `/api/members/:id`                                                                        | Team members with workload, access and password (_manager_)            |
+| GET                         | `/api/projects?approvalStage=&waitingForMe=true`                                          | Filter by savings approval stage / projects waiting for you            |
+| POST                        | `/api/projects/:id/savings/send`                                                          | Send the savings for approval (project lead or Admin)                  |
+| POST                        | `/api/projects/:id/savings/approve`                                                       | Approve the current step (the role for that step)                      |
+| POST                        | `/api/projects/:id/savings/reject`                                                        | Reject with `{ "reason": "…" }`; back to _Not sent_                    |
+| GET                         | `/api/projects/:id/savings/history`                                                       | Approval history, newest first                                         |
 | GET                         | `/api/health`                                                                             | API + database health check                                            |
 
 Multi-value filters accept comma-separated values, e.g. `?status=IN_PROGRESS,ON_HOLD`.

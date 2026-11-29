@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import {
   Priority,
   ProjectStatus,
+  SavingsApprovalAction,
+  SavingsApprovalStage,
   TaskStatus,
   toIsoDate,
   UserRole,
@@ -11,7 +13,10 @@ import { hashPassword } from '../auth/password';
 import { DataSource } from 'typeorm';
 import { MemberEntity } from '../members/member.entity';
 import { ProjectEntity } from '../projects/project.entity';
+import { SavingsApprovalEventEntity } from '../savings/savings-approval-event.entity';
 import { TaskEntity } from '../tasks/task.entity';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Date `n` days from today as YYYY-MM-DD. */
 function day(n: number): string {
@@ -33,6 +38,67 @@ type SeedTask = [
 
 const { Todo, InProgress, InReview, Blocked, Done } = TaskStatus;
 const { Low, Medium, High, Critical } = Priority;
+
+/** Seed index of each demo member who takes part in the approval chain. */
+const AARAV = 0;
+const ANITA = 5;
+const VIKRAM = 6;
+const MEERA = 7;
+
+type SeedEvent = [
+  action: SavingsApprovalAction,
+  step: 1 | 2 | 3 | null,
+  member: number,
+];
+
+const { Sent, Approved } = SavingsApprovalAction;
+
+/** SENT, then APPROVED at steps 1 to 3 (Vikram and Meera sign off steps 2 and 3). */
+const fullChain = (sender: number, step1: number): SeedEvent[] => [
+  [Sent, null, sender],
+  [Approved, 1, step1],
+  [Approved, 2, VIKRAM],
+  [Approved, 3, MEERA],
+];
+
+interface SeedSavings {
+  /** manual hours, system hours, cost per hour, system cost per month */
+  figures: [number, number, number, number | null];
+  stage: SavingsApprovalStage;
+  events: SeedEvent[];
+}
+
+/** Demo savings by project code. */
+const SEED_SAVINGS: Record<string, SeedSavings> = {
+  'CRM-01': {
+    figures: [160, 24, 45, 1500],
+    stage: SavingsApprovalStage.Approved,
+    events: fullChain(AARAV, ANITA),
+  },
+  'MOB-02': {
+    figures: [120, 30, 40, 800],
+    stage: SavingsApprovalStage.WaitingFinance,
+    events: [
+      [Sent, null, ANITA],
+      [Approved, 1, AARAV],
+    ],
+  },
+  'ERP-03': {
+    figures: [200, 40, 50, 2000],
+    stage: SavingsApprovalStage.NotSent,
+    events: [],
+  },
+  'WEB-04': {
+    figures: [60, 10, 35, 300],
+    stage: SavingsApprovalStage.Approved,
+    events: fullChain(ANITA, AARAV),
+  },
+  'SEC-05': {
+    figures: [40, 16, 60, null],
+    stage: SavingsApprovalStage.WaitingManager,
+    events: [[Sent, null, AARAV]],
+  },
+};
 
 /** Password of every demo account (see README). */
 export const DEMO_PASSWORD = 'Password@123';
@@ -93,7 +159,7 @@ export class SeedService implements OnApplicationBootstrap {
       return;
     const passwordHash = await hashPassword(DEMO_PASSWORD);
     await this.dataSource.transaction(async (em) => {
-      const { Manager, User } = UserRole;
+      const { Admin, Manager, FinanceManager, Ceo, User } = UserRole;
       const members = await em.save(
         MemberEntity,
         (
@@ -102,7 +168,7 @@ export class SeedService implements OnApplicationBootstrap {
               'Aarav Patel',
               'aarav.patel@example.com',
               'Project Manager',
-              Manager,
+              Admin,
             ],
             [
               'Priya Sharma',
@@ -123,6 +189,18 @@ export class SeedService implements OnApplicationBootstrap {
               'anita.desai@example.com',
               'Delivery Manager',
               Manager,
+            ],
+            [
+              'Vikram Shah',
+              'vikram.shah@example.com',
+              'Finance Manager',
+              FinanceManager,
+            ],
+            [
+              'Meera Iyer',
+              'meera.iyer@example.com',
+              'Chief Executive Officer',
+              Ceo,
             ],
           ] as const
         ).map(([name, email, jobTitle, role]) =>
@@ -241,13 +319,44 @@ export class SeedService implements OnApplicationBootstrap {
       ];
 
       for (const [index, p] of projects.entries()) {
+        const savings = SEED_SAVINGS[p.project.code as string];
+        const [manual, system, perHour, systemCost] = savings.figures;
+        const sent = savings.events.find((e) => e[0] === Sent);
+        const sentDaysAgo = savings.events.length * 3;
         const project = await em.save(
           em.create(ProjectEntity, {
             ...p.project,
             startDate: day(p.start),
             endDate: day(p.end),
-            managerId: members[index % 2 === 0 ? 0 : 5].id,
+            managerId: members[index % 2 === 0 ? AARAV : ANITA].id,
+            manualHoursPerMonth: manual,
+            systemHoursPerMonth: system,
+            costPerHour: perHour,
+            systemCostPerMonth: systemCost,
+            savingsStage: savings.stage,
+            savingsSentById: sent ? members[sent[2]].id : null,
+            savingsSentAt: sent ? new Date(Date.now() - sentDaysAgo * DAY_MS) : null,
           }),
+        );
+        // History: one event every 3 days, oldest first, the last 3 days ago.
+        await em.save(
+          savings.events.map(([action, step, who], i) =>
+            em.create(SavingsApprovalEventEntity, {
+              projectId: project.id,
+              action,
+              step,
+              memberId: members[who].id,
+              memberName: members[who].name,
+              comment: null,
+              manualHoursPerMonth: manual,
+              systemHoursPerMonth: system,
+              costPerHour: perHour,
+              systemCostPerMonth: systemCost,
+              createdAt: new Date(
+                Date.now() - (savings.events.length - i) * 3 * DAY_MS,
+              ),
+            }),
+          ),
         );
         await em.save(
           p.tasks.map(
