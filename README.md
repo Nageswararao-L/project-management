@@ -42,11 +42,12 @@ break them into tasks, track status and progress, and see which projects are at 
 | Only Admins and Managers can create/edit/delete projects, tasks and team members                                                                                                      | API + UI          |
 | Nobody can lower their own role, deactivate or delete their own account                                                                                                               | API + UI          |
 | Only an Admin can give, remove or edit the Admin, Finance Manager and CEO roles and those accounts                                                                                    | API + UI          |
-| The last active Finance Manager or CEO can't be deactivated, deleted or given another role                                                                                            | API + UI          |
+| The last active Finance Manager or CEO can't be deactivated, deleted or given another role                                                                                            | API               |
 | Savings figures are never sent to Users (project, list, dashboard, history)                                                                                                           | API               |
 | Savings need manual hours, system hours and cost per hour before they can be sent; the sender can't approve step 1                                                                    | API               |
 | Editing the figures of waiting or approved savings restarts approval (back to _Not sent_)                                                                                             | API               |
-| A project with waiting or approved savings can't be deleted (set it to Cancelled)                                                                                                     | API               |
+| A project can be deleted only if its savings were never sent (_Not sent_ and no approval history); otherwise set it to Cancelled                                                      | API + UI          |
+| Send, approve and reject carry the stage the page showed; if someone else acted first, the API answers 409 and the page shows the current state                                       | API + UI          |
 | Cancelled projects are left out of the savings totals                                                                                                                                 | API               |
 | New projects get the code `PRJ-<year>-<number>` (number restarts at 001 each year); it can't be typed or changed                                                                      | API               |
 | A project number is never reused, even after the project is deleted                                                                                                                   | API               |
@@ -286,7 +287,8 @@ user's own data.
 | POST / DELETE               | `/api/tasks/:id`                                                                          | Create / delete a task (_manager_)                                     |
 | PATCH                       | `/api/tasks/:id`                                                                          | Update a task (users: only `status` and `progress` of their own tasks) |
 | PATCH                       | `/api/tasks/:id/status`                                                                   | Change only the status (Kanban)                                        |
-| GET / POST / PATCH / DELETE | `/api/members/:id`                                                                        | Team members with workload, access and password (_manager_)            |
+| GET                         | `/api/members`                                                                            | Team members with workload (Admin, Manager, Finance Manager, CEO)      |
+| POST / PATCH / DELETE       | `/api/members/:id`                                                                        | Add / edit / remove a member, incl. access and password (_manager_)    |
 | GET                         | `/api/projects?approvalStage=&waitingForMe=true`                                          | Filter by savings approval stage / projects waiting for you            |
 | POST                        | `/api/projects/:id/savings/send`                                                          | Send the savings for approval (project lead or Admin)                  |
 | POST                        | `/api/projects/:id/savings/approve`                                                       | Approve the current step (the role for that step)                      |
@@ -296,8 +298,12 @@ user's own data.
 
 Multi-value filters accept comma-separated values, e.g. `?status=IN_PROGRESS,ON_HOLD`.
 
+Send, approve and reject also accept `"stage"`, the stage the client showed (e.g.
+`{ "stage": "WAITING_FINANCE" }`). If the savings have moved on since, because someone else
+acted first, the request gets 409 and nothing changes.
+
 Projects are created without a `code`: the API generates it (`PRJ-<year>-<number>`), and a
-`code` sent to POST or PATCH `/api/projects` is refused with 400.
+`code` sent to POST `/api/projects` or PATCH `/api/projects/:id` is refused with 400.
 
 ### End-to-end check
 
