@@ -9,17 +9,18 @@ import type {
 
 const MONTHS_PER_YEAR = 12;
 
-const roundCents = (value: number): number => Math.round(value * 100) / 100;
+/** Rounds to 2 decimals; `+ 0` turns a negative zero into 0. */
+const round2 = (value: number): number => Math.round(value * 100) / 100 + 0;
 
 /** Returns null unless both the manual and the system hours are set. */
 export function computeSavings(f: SavingsFigures): SavingsCalculation | null {
   const { manualHoursPerMonth: manual, systemHoursPerMonth: system } = f;
   if (manual === null || system === null) return null;
 
-  const savedHoursPerMonth = manual - system;
+  const savedHoursPerMonth = round2(manual - system);
   const base = {
     savedHoursPerMonth,
-    savedHoursPerYear: savedHoursPerMonth * MONTHS_PER_YEAR,
+    savedHoursPerYear: round2(savedHoursPerMonth * MONTHS_PER_YEAR),
     savedHoursPercent: manual === 0 ? null : Math.round((savedHoursPerMonth / manual) * 100),
   };
 
@@ -34,15 +35,15 @@ export function computeSavings(f: SavingsFigures): SavingsCalculation | null {
     };
   }
 
-  const costBeforePerMonth = roundCents(manual * f.costPerHour);
-  const costAfterPerMonth = roundCents(system * f.costPerHour + (f.systemCostPerMonth ?? 0));
-  const savedCostPerMonth = roundCents(costBeforePerMonth - costAfterPerMonth);
+  const costBeforePerMonth = round2(manual * f.costPerHour);
+  const costAfterPerMonth = round2(system * f.costPerHour + (f.systemCostPerMonth ?? 0));
+  const savedCostPerMonth = round2(costBeforePerMonth - costAfterPerMonth);
   return {
     ...base,
     costBeforePerMonth,
     costAfterPerMonth,
     savedCostPerMonth,
-    savedCostPerYear: roundCents(savedCostPerMonth * MONTHS_PER_YEAR),
+    savedCostPerYear: round2(savedCostPerMonth * MONTHS_PER_YEAR),
     savedCostPercent:
       costBeforePerMonth === 0 ? null : Math.round((savedCostPerMonth / costBeforePerMonth) * 100),
   };
@@ -57,9 +58,9 @@ const emptyTotals = (): SavingsTotals => ({
 
 function addToTotals(totals: SavingsTotals, calc: SavingsCalculation): void {
   totals.projects += 1;
-  totals.savedHoursPerMonth += calc.savedHoursPerMonth;
-  totals.savedCostPerMonth = roundCents(totals.savedCostPerMonth + (calc.savedCostPerMonth ?? 0));
-  totals.savedCostPerYear = roundCents(totals.savedCostPerYear + (calc.savedCostPerYear ?? 0));
+  totals.savedHoursPerMonth = round2(totals.savedHoursPerMonth + calc.savedHoursPerMonth);
+  totals.savedCostPerMonth = round2(totals.savedCostPerMonth + (calc.savedCostPerMonth ?? 0));
+  totals.savedCostPerYear = round2(totals.savedCostPerYear + (calc.savedCostPerYear ?? 0));
 }
 
 /** Sums savings per approval bucket. Cancelled projects and projects without a calculation count nowhere. */
@@ -99,5 +100,5 @@ const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: '
 
 /** `$60,000` for whole amounts, `$1,234.50` otherwise. */
 export function formatUsd(value: number): string {
-  return (Number.isInteger(value) ? usdWhole : usdCents).format(value);
+  return (Number.isInteger(value) ? usdWhole : usdCents).format(value + 0);
 }

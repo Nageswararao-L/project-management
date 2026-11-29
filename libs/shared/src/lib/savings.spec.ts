@@ -64,6 +64,17 @@ describe('computeSavings', () => {
     expect(computeSavings(figures({ manualHoursPerMonth: null }))).toBeNull();
   });
 
+  it('rounds hours to 2 decimals', () => {
+    const calc = computeSavings({
+      manualHoursPerMonth: 10.1,
+      systemHoursPerMonth: 10,
+      costPerHour: null,
+      systemCostPerMonth: null,
+    });
+    expect(calc?.savedHoursPerMonth).toBe(0.1);
+    expect(calc?.savedHoursPerYear).toBe(1.2);
+  });
+
   it('rounds money to cents', () => {
     const calc = computeSavings(
       figures({ manualHoursPerMonth: 1, systemHoursPerMonth: 0, costPerHour: 33.333 }),
@@ -134,6 +145,10 @@ describe('formatUsd', () => {
   it('formats whole amounts without cents', () => {
     expect(formatUsd(60000)).toBe('$60,000');
     expect(formatUsd(-500)).toBe('-$500');
+  });
+
+  it('never shows a negative zero', () => {
+    expect(formatUsd(-0)).toBe('$0');
   });
 
   it('shows cents for fractional amounts', () => {
