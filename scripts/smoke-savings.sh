@@ -3,9 +3,9 @@
 # codes against a running API.
 #
 # Needs a FRESH database with the demo data (SEED_DEMO_DATA=true), because it moves
-# the demo projects through the approval flow, deletes one of them and expects the
-# projects it creates to get this year's first codes (PRJ-<year>-001 ...). Use a
-# throwaway database, never your real one, e.g.:
+# the demo projects through the approval flow and expects the projects it creates
+# to get this year's first codes (PRJ-<year>-001 ...). Use a throwaway database,
+# never your real one, e.g.:
 #   DB_NAME=PmSavingsCheck PORT=3100 SEED_DEMO_DATA=true npx nx serve api
 #   bash scripts/smoke-savings.sh
 #
@@ -14,6 +14,8 @@ set -u
 
 BASE="${BASE:-http://localhost:3100/api}"
 PASSWORD="Password@123"
+YEAR="$(date +%Y)"
+NEW_PROJECT='{"name":"Smoke check","status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -61,6 +63,9 @@ login() { # email -> token
   case "$STATUS" in 200 | 201) ;; *) return 0 ;; esac
   js 'b.accessToken'
 }
+
+# prj N -> this year's project code number N, e.g. PRJ-2026-004
+prj() { printf 'PRJ-%s-%03d' "$YEAR" "$1"; }
 
 # project_id CODE -> id (from the project list, never hard-coded)
 project_id() {
@@ -153,44 +158,66 @@ expect_status 200 "5. SEC-05 history"
   || fail "5. newest SEC-05 history entry should be REJECTED step 1 'Hours look too high'"
 pass "5. SEC-05 rejected by the Manager with a reason, wrong step refused"
 
-# 6. Race: two Finance approvals at once on ERP-03 -------------------------------------
+# 6. Race: two Finance approvals at once on ERP-03, both from a page showing step 2 ----
 call POST "/projects/$ERP/savings/send" "$AARAV"
 expect_status 200 "6. Aarav sends ERP-03"
 call POST "/projects/$ERP/savings/approve" "$ANITA"
 expect_status 200 "6. Anita approves ERP-03 at step 1"
 expect_stage WAITING_FINANCE "6. ERP-03 after step 1"
 for n in 1 2; do
-  curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/projects/$ERP/savings/approve" \
-    -H "Authorization: Bearer $VIKRAM" > "$TMP/race$n" &
+  curl -s -w $'\n%{http_code}' -X POST "$BASE/projects/$ERP/savings/approve" \
+    -H "Authorization: Bearer $VIKRAM" -H 'Content-Type: application/json' \
+    -d '{"stage":"WAITING_FINANCE"}' > "$TMP/race$n" &
 done
 wait
-R1="$(cat "$TMP/race1")"
-R2="$(cat "$TMP/race2")"
 OK=0
-OTHER=0
-for r in "$R1" "$R2"; do
-  case "$r" in
+CONFLICT=0
+CODES=""
+for n in 1 2; do
+  out="$(cat "$TMP/race$n")"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+  CODES="$CODES $STATUS"
+  case "$STATUS" in
     2??) OK=$((OK + 1)) ;;
-    409 | 403) OTHER=$((OTHER + 1)) ;;
+    409)
+      [ "$(js "b.message.startsWith('Someone else just acted on these savings')")" = true ] \
+        || fail "6. race: the 409 should carry the conflict message"
+      CONFLICT=$((CONFLICT + 1))
+      ;;
   esac
 done
-[ "$OK" = 1 ] && [ "$OTHER" = 1 ] || fail "6. race: expected one 2xx and one 409/403, got $R1 and $R2"
+[ "$OK" = 1 ] && [ "$CONFLICT" = 1 ] || fail "6. race: expected one 2xx and one 409, got$CODES"
 call GET "/projects/$ERP/savings/history" "$AARAV"
 expect_status 200 "6. ERP-03 history"
 STEP2="$(js "b.filter((e) => e.action === 'APPROVED' && e.step === 2).length")"
 [ "$STEP2" = 1 ] || fail "6. ERP-03 history should have exactly one step-2 APPROVED, found $STEP2"
-pass "6. Parallel Finance approvals: one wins ($R1/$R2), one step-2 APPROVED in history"
+pass "6. Parallel Finance approvals from the same page: one wins, one gets 409 ($CODES ), one step-2 APPROVED in history"
 
-# 7. Deleting ------------------------------------------------------------------------------
+# 7. Deleting: only projects whose savings were never sent ----------------------------------
+expect_message() { # expected message, description
+  local got
+  got="$(js 'b.message')"
+  [ "$got" = "$1" ] || fail "$2: expected the message '$1', got '$got'"
+}
+call POST /projects "$AARAV" "$NEW_PROJECT"
+expect_status 201 "7. create a project to delete"
+[ "$(js 'b.code')" = "$(prj 1)" ] || fail "7. first new project should be $(prj 1), got '$(js 'b.code')'"
+NEVER_SENT="$(js 'b.id')"
+call DELETE "/projects/$NEVER_SENT" "$AARAV"
+expect_status 204 "7. delete a project whose savings were never sent"
 call DELETE "/projects/$CRM" "$AARAV"
-expect_status 204 "7. delete CRM-01 (NOT_SENT)"
+expect_status 400 "7. delete CRM-01 (NOT_SENT with approval history)"
+expect_message "These savings have an approval history, so the project can't be deleted. Set its status to Cancelled instead." \
+  "7. CRM-01 deletion refusal"
 call DELETE "/projects/$WEB" "$AARAV"
 expect_status 400 "7. delete WEB-04 (APPROVED)"
-case "$BODY" in
-  *Cancelled*) ;;
-  *) fail "7. WEB-04 deletion refusal should mention Cancelled" ;;
-esac
-pass "7. NOT_SENT project deleted (204), APPROVED one refused (400)"
+expect_message "These savings are waiting for approval or approved, so the project can't be deleted. Set its status to Cancelled instead." \
+  "7. WEB-04 deletion refusal"
+call GET "/projects/$CRM" "$AARAV"
+expect_status 200 "7. CRM-01 still exists"
+[ "$(js 'b.savings.hasHistory')" = true ] || fail "7. CRM-01 should report hasHistory true"
+pass "7. Never-sent project deleted (204); CRM-01 with history and APPROVED WEB-04 refused (400)"
 
 # 8. Dashboard -------------------------------------------------------------------------------
 call GET /dashboard "$MEERA"
@@ -205,10 +232,7 @@ EXPECTED="$(js 'b.savings.approvedExpected.projects')"
 [ "$EXPECTED" = 1 ] || fail "8. approvedExpected.projects should be 1 (MOB-02), got '$EXPECTED'"
 pass "8. Dashboard totals and Meera's waiting-for-me count"
 
-# 9. Generated project codes ---------------------------------------------------------------
-YEAR="$(date +%Y)"
-NEW_PROJECT='{"name":"Smoke code check","status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
-
+# 9. Generated project codes (check 7 took number 001) ---------------------------------------
 create_project() { # -> sets STATUS and BODY
   call POST /projects "$AARAV" "$NEW_PROJECT"
   expect_status 201 "9. create a project without a code"
@@ -216,23 +240,23 @@ create_project() { # -> sets STATUS and BODY
 
 create_project
 P1="$(js 'b.id')"
-[ "$(js 'b.code')" = "PRJ-$YEAR-001" ] || fail "9. first new project should be PRJ-$YEAR-001, got '$(js 'b.code')'"
+[ "$(js 'b.code')" = "$(prj 2)" ] || fail "9. next new project should be $(prj 2), got '$(js 'b.code')'"
 create_project
 P2="$(js 'b.id')"
-[ "$(js 'b.code')" = "PRJ-$YEAR-002" ] || fail "9. second new project should be PRJ-$YEAR-002, got '$(js 'b.code')'"
+[ "$(js 'b.code')" = "$(prj 3)" ] || fail "9. next new project should be $(prj 3), got '$(js 'b.code')'"
 
 call PATCH "/projects/$P1" "$AARAV" '{"code":"MY-CODE"}'
 expect_status 400 "9. PATCH a project with a code"
 call POST /projects "$AARAV" '{"code":"MY-CODE","name":"Typed code","status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
 expect_status 400 "9. POST a project with a code"
 call GET "/projects/$P1" "$AARAV"
-expect_status 200 "9. read PRJ-$YEAR-001"
-[ "$(js 'b.code')" = "PRJ-$YEAR-001" ] || fail "9. PRJ-$YEAR-001's code changed to '$(js 'b.code')'"
+expect_status 200 "9. read $(prj 2)"
+[ "$(js 'b.code')" = "$(prj 2)" ] || fail "9. $(prj 2)'s code changed to '$(js 'b.code')'"
 
 call DELETE "/projects/$P2" "$AARAV"
-expect_status 204 "9. delete PRJ-$YEAR-002"
+expect_status 204 "9. delete $(prj 3)"
 create_project
-[ "$(js 'b.code')" = "PRJ-$YEAR-003" ] || fail "9. after deleting -002 the next code should be PRJ-$YEAR-003, got '$(js 'b.code')'"
+[ "$(js 'b.code')" = "$(prj 4)" ] || fail "9. after deleting $(prj 3) the next code should be $(prj 4), got '$(js 'b.code')'"
 
 for n in 1 2; do
   curl -s -w $'\n%{http_code}' -X POST "$BASE/projects" \
@@ -249,9 +273,9 @@ for n in 1 2; do
   CODES="$CODES $(js 'b.code')"
 done
 case "$CODES" in
-  " PRJ-$YEAR-004 PRJ-$YEAR-005" | " PRJ-$YEAR-005 PRJ-$YEAR-004") ;;
-  *) fail "9. parallel creates should get PRJ-$YEAR-004 and -005, got$CODES" ;;
+  " $(prj 5) $(prj 6)" | " $(prj 6) $(prj 5)") ;;
+  *) fail "9. parallel creates should get $(prj 5) and $(prj 6), got$CODES" ;;
 esac
-pass "9. Codes PRJ-$YEAR-001/-002 generated, code refused (400), -002 not reused (-003), parallel creates got$CODES"
+pass "9. Codes $(prj 2)/$(prj 3) generated, code refused (400), $(prj 3) not reused ($(prj 4)), parallel creates got$CODES"
 
 echo "All savings checks passed"

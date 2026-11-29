@@ -11,6 +11,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CanManage, CurrentUser, PortfolioOnly } from '../auth/decorators';
 import { MemberEntity } from '../members/member.entity';
 import { RejectSavingsDto } from './dto/reject-savings.dto';
+import { SavingsActionDto } from './dto/savings-action.dto';
 import { SavingsService } from './savings.service';
 
 @ApiTags('Savings')
@@ -24,9 +25,10 @@ export class SavingsController {
   @HttpCode(200)
   send(
     @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SavingsActionDto,
     @CurrentUser() user: MemberEntity,
   ) {
-    return this.service.send(id, user);
+    return this.service.send(id, user, dto.stage);
   }
 
   @PortfolioOnly()
@@ -34,9 +36,10 @@ export class SavingsController {
   @HttpCode(200)
   approve(
     @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SavingsActionDto,
     @CurrentUser() user: MemberEntity,
   ) {
-    return this.service.approve(id, user);
+    return this.service.approve(id, user, dto.stage);
   }
 
   @PortfolioOnly()
@@ -47,7 +50,7 @@ export class SavingsController {
     @Body() dto: RejectSavingsDto,
     @CurrentUser() user: MemberEntity,
   ) {
-    return this.service.reject(id, dto.reason, user);
+    return this.service.reject(id, dto.reason, user, dto.stage);
   }
 
   @PortfolioOnly()

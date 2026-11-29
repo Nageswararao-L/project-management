@@ -17,6 +17,7 @@ import {
   ProjectSavingsInfo,
   ProjectStats,
   ProjectStatus,
+  SAVINGS_FIGURE_KEYS,
   SavingsApprovalAction,
   SavingsApprovalStage,
   SavingsFigures,
@@ -24,6 +25,7 @@ import {
   TaskStatus,
   toIsoDate,
   whyCannotDecide,
+  whyCannotDeleteProject,
 } from '@pm/shared';
 import { Brackets, DataSource, EntityManager, In, Repository } from 'typeorm';
 import { assertDateRange } from '../common/validation';
@@ -46,13 +48,6 @@ type RawTaskStats = {
   overdueTaskCount: number;
   progress: number | null;
 };
-
-const FIGURE_KEYS = [
-  'manualHoursPerMonth',
-  'systemHoursPerMonth',
-  'costPerHour',
-  'systemCostPerMonth',
-] as const satisfies readonly (keyof SavingsFigures)[];
 
 export const SAVINGS_CONFLICT_MESSAGE =
   'Someone else just acted on these savings — reload the page.';
@@ -83,20 +78,24 @@ function mergeFigures(
   dto: Partial<SavingsFigures>,
 ): SavingsFigures {
   const merged = { ...current };
-  for (const key of FIGURE_KEYS) {
+  for (const key of SAVINGS_FIGURE_KEYS) {
     const value = dto[key];
     if (value !== undefined) merged[key] = value;
   }
   return merged;
 }
 
-export function toSavingsJson(p: ProjectEntity): ProjectSavingsInfo {
+export function toSavingsJson(
+  p: ProjectEntity,
+  hasHistory: boolean,
+): ProjectSavingsInfo {
   const figures = savingsFigures(p);
   return {
     ...figures,
     stage: p.savingsStage,
     sentById: p.savingsSentById,
     sentAt: p.savingsSentAt ? p.savingsSentAt.toISOString() : null,
+    hasHistory,
     calc: computeSavings(figures),
   };
 }
@@ -176,8 +175,13 @@ export class ProjectsService {
     }
 
     const entities = await qb.getMany();
-    const stats = await this.statsFor(entities);
-    let projects = entities.map((p) => this.toJson(p, stats.get(p.id), viewer));
+    const [stats, withHistory] = await Promise.all([
+      this.statsFor(entities),
+      seesSavings ? this.withHistory(entities) : new Set<number>(),
+    ]);
+    let projects = entities.map((p) =>
+      this.toJson(p, stats.get(p.id), withHistory.has(p.id), viewer),
+    );
     if (query.health?.length) {
       projects = projects.filter((p) => query.health?.includes(p.health));
     }
@@ -196,8 +200,13 @@ export class ProjectsService {
     ) {
       throw new NotFoundException(`Project #${id} not found`);
     }
-    const stats = await this.statsFor([project]);
-    return this.toJson(project, stats.get(id), viewer);
+    const [stats, withHistory] = await Promise.all([
+      this.statsFor([project]),
+      !viewer || canSeeSavings(viewer.role)
+        ? this.withHistory([project])
+        : new Set<number>(),
+    ]);
+    return this.toJson(project, stats.get(id), withHistory.has(id), viewer);
   }
 
   async getEntity(id: number): Promise<ProjectEntity> {
@@ -346,20 +355,23 @@ export class ProjectsService {
     return this.findOne(id, actor);
   }
 
+  /**
+   * Only a project whose savings were never sent can be deleted. The row stays
+   * locked from the check to the delete, and sends, approvals and edits lock it
+   * before they change the stage or add history, so none can slip in between.
+   */
   async remove(id: number): Promise<void> {
-    const project = await this.getEntity(id);
-    if (project.savingsStage !== SavingsApprovalStage.NotSent) {
-      throw new BadRequestException(
-        "These savings are waiting for approval or approved, so the project can't be deleted. " +
-          'Set its status to Cancelled instead.',
-      );
-    }
-    // Conditional, so savings sent since the check above are never deleted.
-    const { affected } = await this.projects.delete({
-      id,
-      savingsStage: SavingsApprovalStage.NotSent,
+    await this.dataSource.transaction(async (em) => {
+      const project = await this.lockEntity(em, id);
+      const refusal = whyCannotDeleteProject({
+        stage: project.savingsStage,
+        hasHistory: await em.existsBy(SavingsApprovalEventEntity, {
+          projectId: id,
+        }),
+      });
+      if (refusal) throw new BadRequestException(refusal.message);
+      await em.delete(ProjectEntity, { id });
     });
-    if (!affected) throw new ConflictException(SAVINGS_CONFLICT_MESSAGE);
   }
 
   /**
@@ -373,13 +385,15 @@ export class ProjectsService {
     actor: MemberEntity,
     change: SavingsStageChange,
   ): Promise<void> {
+    // One clock for the stage columns and the history row (not the DB default).
+    const now = new Date();
     const set: Partial<
       Pick<ProjectEntity, 'savingsStage' | 'savingsSentById' | 'savingsSentAt'>
     > = { savingsStage: change.to };
     if (change.to === SavingsApprovalStage.WaitingManager) {
       // Sent: the actor is the sender.
       set.savingsSentById = actor.id;
-      set.savingsSentAt = new Date();
+      set.savingsSentAt = now;
     } else if (change.to === SavingsApprovalStage.NotSent) {
       set.savingsSentById = null;
       set.savingsSentAt = null;
@@ -400,7 +414,21 @@ export class ProjectsService {
       memberId: actor.id,
       memberName: actor.name,
       ...(change.figures ?? savingsFigures(project)),
+      createdAt: now,
+      updatedAt: now,
     });
+  }
+
+  /** Ids of the projects that have savings approval history. */
+  private async withHistory(projects: ProjectEntity[]): Promise<Set<number>> {
+    if (!projects.length) return new Set();
+    const rows = await this.dataSource
+      .getRepository(SavingsApprovalEventEntity)
+      .createQueryBuilder('e')
+      .select('DISTINCT e.projectId', 'projectId')
+      .where({ projectId: In(projects.map((p) => p.id)) })
+      .getRawMany<{ projectId: number }>();
+    return new Set(rows.map((r) => Number(r.projectId)));
   }
 
   /** Aggregated task statistics per project. */
@@ -434,7 +462,8 @@ export class ProjectsService {
    */
   private toJson(
     p: ProjectEntity,
-    raw?: RawTaskStats,
+    raw: RawTaskStats | undefined,
+    hasHistory: boolean,
     viewer?: MemberEntity,
   ): Project {
     const stats: Omit<ProjectStats, 'health'> = {
@@ -461,7 +490,7 @@ export class ProjectsService {
       updatedAt: p.updatedAt.toISOString(),
     };
     if (!viewer || canSeeSavings(viewer.role)) {
-      project.savings = toSavingsJson(p);
+      project.savings = toSavingsJson(p, hasHistory);
     }
     return project;
   }

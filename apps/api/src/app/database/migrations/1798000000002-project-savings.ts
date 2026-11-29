@@ -3,7 +3,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Project savings: figure columns and approval stage on `projects`, the
  * `savings_approval_events` history table, and the Admin / Finance Manager /
- * CEO roles. The earliest active Manager becomes the first Admin.
+ * CEO roles. The earliest active Manager becomes the first Admin, preferring
+ * one with a password so the Admin can sign in.
  */
 export class ProjectSavings1798000000002 implements MigrationInterface {
   name = 'ProjectSavings1798000000002';
@@ -56,7 +57,7 @@ export class ProjectSavings1798000000002 implements MigrationInterface {
     );
 
     await queryRunner.query(
-      `UPDATE "members" SET role = 'ADMIN' WHERE id = (SELECT TOP 1 id FROM "members" WHERE role = 'MANAGER' AND isActive = 1 ORDER BY createdAt, id)`,
+      `UPDATE "members" SET role = 'ADMIN' WHERE id = (SELECT TOP 1 id FROM "members" WHERE role = 'MANAGER' AND isActive = 1 ORDER BY CASE WHEN passwordHash IS NULL THEN 1 ELSE 0 END, createdAt, id)`,
     );
   }
 

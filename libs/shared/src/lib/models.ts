@@ -67,6 +67,8 @@ export interface ProjectSavingsInfo extends SavingsFigures {
   stage: SavingsApprovalStage;
   sentById: number | null;
   sentAt: string | null;
+  /** Whether the savings were ever sent, i.e. the project has approval history. */
+  hasHistory: boolean;
   /** Null unless both hours are set. */
   calc: SavingsCalculation | null;
 }

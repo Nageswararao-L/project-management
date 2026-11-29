@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { SavingsApprovalStage as S, UserRole as R } from './enums.js';
 import {
   approvalStep,
+  changedSavingsFigures,
   savingsFiguresEqual,
   stageAfterApproval,
   whyCannotDecide,
+  whyCannotDeleteProject,
   whyCannotSend,
   type ApprovalSubject,
 } from './approval.js';
@@ -165,5 +167,56 @@ describe('savingsFiguresEqual', () => {
   });
   it('detects a difference in any figure', () => {
     expect(savingsFiguresEqual(f(), f({ costPerHour: 101 }))).toBe(false);
+  });
+});
+
+describe('changedSavingsFigures', () => {
+  const f = (over: Partial<SavingsFigures> = {}): SavingsFigures => ({
+    manualHoursPerMonth: 45,
+    systemHoursPerMonth: 5,
+    costPerHour: 100,
+    systemCostPerMonth: null,
+    ...over,
+  });
+  it('is empty when nothing changed', () => {
+    expect(changedSavingsFigures(f(), f({ manualHoursPerMonth: 45.0 }))).toEqual({});
+  });
+  it('returns only the changed figures, with their new values', () => {
+    expect(
+      changedSavingsFigures(f(), f({ costPerHour: 101, systemHoursPerMonth: null })),
+    ).toEqual({ costPerHour: 101, systemHoursPerMonth: null });
+  });
+  it('treats null and 0 as different', () => {
+    expect(changedSavingsFigures(f(), f({ systemCostPerMonth: 0 }))).toEqual({
+      systemCostPerMonth: 0,
+    });
+    expect(changedSavingsFigures(f({ costPerHour: 0 }), f({ costPerHour: null }))).toEqual({
+      costPerHour: null,
+    });
+  });
+});
+
+describe('whyCannotDeleteProject', () => {
+  it('allows a project whose savings were never sent', () => {
+    expect(whyCannotDeleteProject({ stage: S.NotSent, hasHistory: false })).toBeNull();
+  });
+  it.each([S.WaitingManager, S.WaitingFinance, S.WaitingCeo, S.Approved])(
+    'refuses at stage %s',
+    (stage) => {
+      expect(whyCannotDeleteProject({ stage, hasHistory: true })).toEqual({
+        kind: 'invalid',
+        message:
+          "These savings are waiting for approval or approved, so the project can't be deleted. " +
+          'Set its status to Cancelled instead.',
+      });
+    },
+  );
+  it('refuses Not sent savings that have an approval history', () => {
+    expect(whyCannotDeleteProject({ stage: S.NotSent, hasHistory: true })).toEqual({
+      kind: 'invalid',
+      message:
+        "These savings have an approval history, so the project can't be deleted. " +
+        'Set its status to Cancelled instead.',
+    });
   });
 });

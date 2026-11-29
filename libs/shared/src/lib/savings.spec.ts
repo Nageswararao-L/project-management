@@ -92,6 +92,7 @@ describe('summarizeSavings', () => {
     stage,
     sentById: null,
     sentAt: null,
+    hasHistory: false,
     calc: computeSavings(figures()),
     ...over,
   });

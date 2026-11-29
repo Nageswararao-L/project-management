@@ -93,12 +93,49 @@ export function stageAfterApproval(stage: SavingsApprovalStage): SavingsApproval
   }
 }
 
+/**
+ * Null when the project may be deleted, otherwise why not: only projects whose
+ * savings were never sent (Not sent and no approval history) can be deleted.
+ */
+export function whyCannotDeleteProject(
+  savings: Pick<ProjectSavingsInfo, 'stage' | 'hasHistory'>,
+): ApprovalRefusal | null {
+  if (savings.stage !== SavingsApprovalStage.NotSent) {
+    return invalid(
+      "These savings are waiting for approval or approved, so the project can't be deleted. " +
+        'Set its status to Cancelled instead.',
+    );
+  }
+  if (savings.hasHistory) {
+    return invalid(
+      "These savings have an approval history, so the project can't be deleted. " +
+        'Set its status to Cancelled instead.',
+    );
+  }
+  return null;
+}
+
+/** The four savings figures, in form order. */
+export const SAVINGS_FIGURE_KEYS = [
+  'manualHoursPerMonth',
+  'systemHoursPerMonth',
+  'costPerHour',
+  'systemCostPerMonth',
+] as const satisfies readonly (keyof SavingsFigures)[];
+
 /** Compares all four figures numerically; null equals only null. */
 export function savingsFiguresEqual(a: SavingsFigures, b: SavingsFigures): boolean {
-  return (
-    a.manualHoursPerMonth === b.manualHoursPerMonth &&
-    a.systemHoursPerMonth === b.systemHoursPerMonth &&
-    a.costPerHour === b.costPerHour &&
-    a.systemCostPerMonth === b.systemCostPerMonth
-  );
+  return SAVINGS_FIGURE_KEYS.every((key) => a[key] === b[key]);
+}
+
+/** The figures of `next` that differ from `current` (numerically; null differs from 0). */
+export function changedSavingsFigures(
+  current: SavingsFigures,
+  next: SavingsFigures,
+): Partial<SavingsFigures> {
+  const changed: Partial<SavingsFigures> = {};
+  for (const key of SAVINGS_FIGURE_KEYS) {
+    if (current[key] !== next[key]) changed[key] = next[key];
+  }
+  return changed;
 }
