@@ -260,7 +260,7 @@ export function TaskFormDrawer({
             min={0}
             max={100}
             step={5}
-            disabled={status === TaskStatus.Done}
+            disabled={readOnly || status === TaskStatus.Done}
             marks={{ 0: '0%', 50: '50%', 100: '100%' }}
           />
         </Form.Item>

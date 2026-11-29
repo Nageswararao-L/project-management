@@ -1,6 +1,7 @@
 import {
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import { PRIORITY_LABELS, type Task, TaskStatus } from '@pm/shared';
@@ -142,10 +143,18 @@ export function TaskTable({ tasks, loading, showProject, onEdit }: Props) {
       align: 'right',
       render: (_, task) => (
         <Space size={0}>
-          <Tooltip title="Edit">
+          <Tooltip
+            title={canManage || task.assigneeId === user?.id ? 'Edit' : 'View'}
+          >
             <Button
               type="text"
-              icon={<EditOutlined />}
+              icon={
+                canManage || task.assigneeId === user?.id ? (
+                  <EditOutlined />
+                ) : (
+                  <EyeOutlined />
+                )
+              }
               onClick={() => onEdit(task)}
             />
           </Tooltip>

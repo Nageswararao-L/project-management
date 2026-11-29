@@ -117,8 +117,8 @@ function MemberModal({
           rules={[{ required: true }]}
           extra={
             isSelf
-              ? "You can't remove your own manager access."
-              : 'Managers see and manage everything. Users only see the tasks assigned to them.'
+              ? "You can't change your own role."
+              : 'Admins and Managers manage everything. Finance Managers and CEOs see everything but can only view. Users only see their own tasks. Only an Admin can give the Admin, Finance Manager or CEO role.'
           }
         >
           <Select options={roleOptions} disabled={isSelf} />
