@@ -4,18 +4,27 @@ import {
   ProjectHealth,
   ProjectInput,
   ProjectStatus,
+  SavingsApprovalStage,
 } from '@pm/shared';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { IsIsoDate, ToArray, Trim } from '../../common/validation';
+
+/** Largest values the `decimal(10,2)` hours and `decimal(14,2)` money columns hold. */
+const MAX_HOURS = 99999999.99;
+const MAX_MONEY = 999999999999.99;
 
 export class CreateProjectDto implements ProjectInput {
   @ApiProperty({ example: 'CRM-01', description: 'Short unique project code' })
@@ -67,6 +76,50 @@ export class CreateProjectDto implements ProjectInput {
   @IsOptional()
   @IsInt()
   managerId?: number | null;
+
+  @ApiPropertyOptional({
+    example: 120,
+    nullable: true,
+    description: 'Hours per month the work takes by hand',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_HOURS)
+  manualHoursPerMonth?: number | null;
+
+  @ApiPropertyOptional({
+    example: 20,
+    nullable: true,
+    description: 'Hours per month the work still takes with the system',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_HOURS)
+  systemHoursPerMonth?: number | null;
+
+  @ApiPropertyOptional({
+    example: 50,
+    nullable: true,
+    description: 'USD cost of one hour of staff time',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_MONEY)
+  costPerHour?: number | null;
+
+  @ApiPropertyOptional({
+    example: 0,
+    nullable: true,
+    description: 'USD running cost of the system per month (blank counts as 0)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_MONEY)
+  systemCostPerMonth?: number | null;
 }
 
 export class UpdateProjectDto extends PartialType(CreateProjectDto) {}
@@ -100,4 +153,25 @@ export class ProjectQueryDto {
   @Type(() => Number)
   @IsInt()
   managerId?: number;
+
+  @ApiPropertyOptional({
+    enum: SavingsApprovalStage,
+    isArray: true,
+    description: 'Savings approval stages (ignored for Users)',
+  })
+  @IsOptional()
+  @ToArray()
+  @IsEnum(SavingsApprovalStage, { each: true })
+  approvalStage?: SavingsApprovalStage[];
+
+  @ApiPropertyOptional({
+    description:
+      'Only projects whose savings the signed-in member can approve or reject now (ignored for Users)',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  waitingForMe?: boolean;
 }

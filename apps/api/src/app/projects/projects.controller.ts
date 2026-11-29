@@ -47,8 +47,12 @@ export class ProjectsController {
 
   @CanManage()
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateProjectDto) {
-    return this.service.update(id, dto);
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateProjectDto,
+    @CurrentUser() user: MemberEntity,
+  ) {
+    return this.service.update(id, dto, user);
   }
 
   @CanManage()

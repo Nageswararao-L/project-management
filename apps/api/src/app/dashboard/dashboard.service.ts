@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  canSeeSavings,
   canViewPortfolio,
   CLOSED_PROJECT_STATUSES,
   DashboardSummary,
   daysBetween,
   ProjectHealth,
   ProjectStatus,
+  summarizeSavings,
   TaskStatus,
   toIsoDate,
   UpcomingDeadline,
@@ -14,7 +16,7 @@ import {
 import { MoreThanOrEqual, Repository } from 'typeorm';
 import { MemberEntity } from '../members/member.entity';
 import { MembersService } from '../members/members.service';
-import { ProjectsService } from '../projects/projects.service';
+import { isWaitingFor, ProjectsService } from '../projects/projects.service';
 import { TaskEntity } from '../tasks/task.entity';
 import { TasksService } from '../tasks/tasks.service';
 
@@ -39,7 +41,10 @@ export class DashboardService {
     private readonly tasks: Repository<TaskEntity>,
   ) {}
 
-  /** Portfolio roles get the whole portfolio; users get a summary of their own tasks. */
+  /**
+   * Portfolio roles get the whole portfolio; users get a summary of their own tasks.
+   * Savings totals are added only for roles that may see savings.
+   */
   async getSummary(viewer: MemberEntity): Promise<DashboardSummary> {
     const scopedToUser = !canViewPortfolio(viewer.role);
     const own = scopedToUser ? { assigneeId: viewer.id } : {};
@@ -113,7 +118,7 @@ export class DashboardService {
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
       .slice(0, 15);
 
-    return {
+    const summary: DashboardSummary = {
       totals: {
         projects: projects.length,
         activeProjects: projects.filter(
@@ -142,5 +147,12 @@ export class DashboardService {
       ),
       workload: workload.filter((m) => m.isActive),
     };
+    if (canSeeSavings(viewer.role)) {
+      summary.savings = {
+        ...summarizeSavings(projects),
+        waitingForMe: projects.filter((p) => isWaitingFor(viewer, p)).length,
+      };
+    }
+    return summary;
   }
 }

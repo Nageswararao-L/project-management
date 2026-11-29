@@ -6,17 +6,27 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  ApprovalActor,
+  canSeeSavings,
   canViewPortfolio,
   computeProjectHealth,
+  computeSavings,
   Project,
+  ProjectSavingsInfo,
   ProjectStats,
+  SavingsApprovalAction,
+  SavingsApprovalStage,
+  SavingsFigures,
+  savingsFiguresEqual,
   TaskStatus,
   toIsoDate,
+  whyCannotDecide,
 } from '@pm/shared';
-import { Brackets, In, Repository } from 'typeorm';
+import { Brackets, DataSource, EntityManager, In, Repository } from 'typeorm';
 import { assertDateRange } from '../common/validation';
 import { MemberEntity } from '../members/member.entity';
 import { toMemberJson } from '../members/members.service';
+import { SavingsApprovalEventEntity } from '../savings/savings-approval-event.entity';
 import { TaskEntity } from '../tasks/task.entity';
 import {
   CreateProjectDto,
@@ -33,6 +43,66 @@ type RawTaskStats = {
   progress: number | null;
 };
 
+const FIGURE_KEYS = [
+  'manualHoursPerMonth',
+  'systemHoursPerMonth',
+  'costPerHour',
+  'systemCostPerMonth',
+] as const satisfies readonly (keyof SavingsFigures)[];
+
+export const SAVINGS_CONFLICT_MESSAGE =
+  'Someone else just acted on these savings — reload the page.';
+
+/** A move of a project's savings to another stage, and the history row that records it. */
+export interface SavingsStageChange {
+  to: SavingsApprovalStage;
+  action: SavingsApprovalAction;
+  step?: number | null;
+  comment?: string | null;
+  /** The figures to record; the project's current figures when left out. */
+  figures?: SavingsFigures;
+}
+
+/** The four savings figures of a project, DTO or history row. */
+export function savingsFigures(source: SavingsFigures): SavingsFigures {
+  return {
+    manualHoursPerMonth: source.manualHoursPerMonth,
+    systemHoursPerMonth: source.systemHoursPerMonth,
+    costPerHour: source.costPerHour,
+    systemCostPerMonth: source.systemCostPerMonth,
+  };
+}
+
+/** A figure left out of the DTO keeps its value; null clears it. */
+function mergeFigures(
+  current: SavingsFigures,
+  dto: Partial<SavingsFigures>,
+): SavingsFigures {
+  const merged = { ...current };
+  for (const key of FIGURE_KEYS) {
+    const value = dto[key];
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+
+export function toSavingsJson(p: ProjectEntity): ProjectSavingsInfo {
+  const figures = savingsFigures(p);
+  return {
+    ...figures,
+    stage: p.savingsStage,
+    sentById: p.savingsSentById,
+    sentAt: p.savingsSentAt ? p.savingsSentAt.toISOString() : null,
+    calc: computeSavings(figures),
+  };
+}
+
+/** Whether the viewer may approve or reject the project's savings right now. */
+export function isWaitingFor(viewer: ApprovalActor, project: Project): boolean {
+  const { managerId, savings } = project;
+  return !!savings && whyCannotDecide(viewer, { managerId, savings }) === null;
+}
+
 @Injectable()
 export class ProjectsService {
   constructor(
@@ -42,13 +112,18 @@ export class ProjectsService {
     private readonly tasks: Repository<TaskEntity>,
     @InjectRepository(MemberEntity)
     private readonly members: Repository<MemberEntity>,
+    private readonly dataSource: DataSource,
   ) {}
 
-  /** Users (no portfolio view) only see projects that have a task assigned to them. */
+  /**
+   * Users (no portfolio view) only see projects that have a task assigned to them,
+   * never get savings, and the savings filters don't apply to them.
+   */
   async findAll(
     query: ProjectQueryDto = {},
     viewer?: MemberEntity,
   ): Promise<Project[]> {
+    const seesSavings = !viewer || canSeeSavings(viewer.role);
     const qb = this.projects
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.manager', 'manager')
@@ -82,13 +157,22 @@ export class ProjectsService {
     if (query.managerId) {
       qb.andWhere('p.managerId = :managerId', { managerId: query.managerId });
     }
+    if (seesSavings && query.approvalStage?.length) {
+      qb.andWhere('p.savingsStage IN (:...approvalStage)', {
+        approvalStage: query.approvalStage,
+      });
+    }
 
     const entities = await qb.getMany();
     const stats = await this.statsFor(entities);
-    const projects = entities.map((p) => this.toJson(p, stats.get(p.id)));
-    return query.health?.length
-      ? projects.filter((p) => query.health?.includes(p.health))
-      : projects;
+    let projects = entities.map((p) => this.toJson(p, stats.get(p.id), viewer));
+    if (query.health?.length) {
+      projects = projects.filter((p) => query.health?.includes(p.health));
+    }
+    if (query.waitingForMe && viewer && seesSavings) {
+      projects = projects.filter((p) => isWaitingFor(viewer, p));
+    }
+    return projects;
   }
 
   async findOne(id: number, viewer?: MemberEntity): Promise<Project> {
@@ -101,11 +185,15 @@ export class ProjectsService {
       throw new NotFoundException(`Project #${id} not found`);
     }
     const stats = await this.statsFor([project]);
-    return this.toJson(project, stats.get(id));
+    return this.toJson(project, stats.get(id), viewer);
   }
 
-  async getEntity(id: number): Promise<ProjectEntity> {
-    const project = await this.projects.findOne({
+  /** Pass a transaction's `em` to read the project inside that transaction. */
+  async getEntity(
+    id: number,
+    em: EntityManager = this.projects.manager,
+  ): Promise<ProjectEntity> {
+    const project = await em.findOne(ProjectEntity, {
       where: { id },
       relations: { manager: true },
     });
@@ -128,7 +216,11 @@ export class ProjectsService {
     return this.findOne(saved.id);
   }
 
-  async update(id: number, dto: UpdateProjectDto): Promise<Project> {
+  async update(
+    id: number,
+    dto: UpdateProjectDto,
+    actor: MemberEntity,
+  ): Promise<Project> {
     const project = await this.getEntity(id);
     const startDate = dto.startDate ?? project.startDate;
     const endDate = dto.endDate ?? project.endDate;
@@ -157,15 +249,92 @@ export class ProjectsService {
       }
     }
 
+    // Changing figures that are waiting or approved restarts approval; saving the
+    // same figures (or editing only other fields) leaves the stage alone.
+    const oldFigures = savingsFigures(project);
+    const newFigures = mergeFigures(oldFigures, dto);
+    const restart =
+      project.savingsStage !== SavingsApprovalStage.NotSent &&
+      !savingsFiguresEqual(oldFigures, newFigures);
+
     // The loaded relation would otherwise override a changed managerId on save.
-    const { manager: _manager, ...rest } = project;
-    await this.projects.save({ ...rest, ...dto });
-    return this.findOne(id);
+    // The stage columns are left out so a send or approval made since loading is
+    // not overwritten; only changeSavingsStage writes them.
+    const {
+      manager: _manager,
+      savingsStage: _stage,
+      savingsSentById: _sentById,
+      savingsSentAt: _sentAt,
+      ...rest
+    } = project;
+    await this.dataSource.transaction(async (em) => {
+      await em.save(ProjectEntity, { ...rest, ...dto });
+      if (restart) {
+        await this.changeSavingsStage(em, project, actor, {
+          to: SavingsApprovalStage.NotSent,
+          action: SavingsApprovalAction.Restarted,
+          figures: newFigures,
+        });
+      }
+    });
+    return this.findOne(id, actor);
   }
 
   async remove(id: number): Promise<void> {
-    await this.getEntity(id);
-    await this.projects.delete({ id });
+    const project = await this.getEntity(id);
+    if (project.savingsStage !== SavingsApprovalStage.NotSent) {
+      throw new BadRequestException(
+        "These savings are waiting for approval or approved, so the project can't be deleted. " +
+          'Set its status to Cancelled instead.',
+      );
+    }
+    // Conditional, so savings sent since the check above are never deleted.
+    const { affected } = await this.projects.delete({
+      id,
+      savingsStage: SavingsApprovalStage.NotSent,
+    });
+    if (!affected) throw new ConflictException(SAVINGS_CONFLICT_MESSAGE);
+  }
+
+  /**
+   * Moves the project's savings to `change.to` and records the history row, inside
+   * `em`'s transaction. The update only applies while the stage is still the one
+   * `project` was loaded with, so when two people act at once only one succeeds.
+   */
+  async changeSavingsStage(
+    em: EntityManager,
+    project: ProjectEntity,
+    actor: MemberEntity,
+    change: SavingsStageChange,
+  ): Promise<void> {
+    const set: Partial<
+      Pick<ProjectEntity, 'savingsStage' | 'savingsSentById' | 'savingsSentAt'>
+    > = { savingsStage: change.to };
+    if (change.to === SavingsApprovalStage.WaitingManager) {
+      // Sent: the actor is the sender.
+      set.savingsSentById = actor.id;
+      set.savingsSentAt = new Date();
+    } else if (change.to === SavingsApprovalStage.NotSent) {
+      set.savingsSentById = null;
+      set.savingsSentAt = null;
+    }
+
+    const { affected } = await em.update(
+      ProjectEntity,
+      { id: project.id, savingsStage: project.savingsStage },
+      set,
+    );
+    if (!affected) throw new ConflictException(SAVINGS_CONFLICT_MESSAGE);
+
+    await em.insert(SavingsApprovalEventEntity, {
+      projectId: project.id,
+      action: change.action,
+      step: change.step ?? null,
+      comment: change.comment ?? null,
+      memberId: actor.id,
+      memberName: actor.name,
+      ...(change.figures ?? savingsFigures(project)),
+    });
   }
 
   /** Aggregated task statistics per project. */
@@ -193,22 +362,42 @@ export class ProjectsService {
     return new Map(rows.map((r) => [Number(r.projectId), r]));
   }
 
-  private toJson(p: ProjectEntity, raw?: RawTaskStats): Project {
+  /**
+   * Fields are listed one by one so no column reaches the JSON by accident.
+   * `savings` is added for internal calls (no viewer) and roles that may see it.
+   */
+  private toJson(
+    p: ProjectEntity,
+    raw?: RawTaskStats,
+    viewer?: MemberEntity,
+  ): Project {
     const stats: Omit<ProjectStats, 'health'> = {
       taskCount: Number(raw?.taskCount ?? 0),
       completedTaskCount: Number(raw?.completedTaskCount ?? 0),
       overdueTaskCount: Number(raw?.overdueTaskCount ?? 0),
       progress: Math.round(Number(raw?.progress ?? 0)),
     };
-    const { tasks: _tasks, manager, ...fields } = p;
-    return {
-      ...fields,
+    const project: Project = {
+      id: p.id,
+      code: p.code,
+      name: p.name,
+      description: p.description,
+      client: p.client,
+      status: p.status,
+      priority: p.priority,
+      startDate: p.startDate,
+      endDate: p.endDate,
+      managerId: p.managerId,
+      manager: p.manager ? toMemberJson(p.manager) : null,
       ...stats,
       health: computeProjectHealth({ ...p, ...stats }),
-      manager: manager ? toMemberJson(manager) : null,
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
     };
+    if (!viewer || canSeeSavings(viewer.role)) {
+      project.savings = toSavingsJson(p);
+    }
+    return project;
   }
 
   private async assertCodeFree(code: string) {

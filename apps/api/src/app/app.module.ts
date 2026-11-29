@@ -8,6 +8,7 @@ import { SeedService } from './database/seed.service';
 import { HealthController } from './health.controller';
 import { MembersModule } from './members/members.module';
 import { ProjectsModule } from './projects/projects.module';
+import { SavingsModule } from './savings/savings.module';
 import { TasksModule } from './tasks/tasks.module';
 
 @Module({
@@ -27,6 +28,7 @@ import { TasksModule } from './tasks/tasks.module';
     MembersModule,
     ProjectsModule,
     TasksModule,
+    SavingsModule,
     DashboardModule,
   ],
   controllers: [HealthController],
