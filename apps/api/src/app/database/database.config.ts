@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import * as mssql from 'mssql';
 import { MemberEntity } from '../members/member.entity';
+import { ProjectCodeCounterEntity } from '../projects/project-code-counter.entity';
 import { ProjectEntity } from '../projects/project.entity';
 import { SavingsApprovalEventEntity } from '../savings/savings-approval-event.entity';
 import { TaskEntity } from '../tasks/task.entity';
@@ -13,6 +14,7 @@ export const entities = [
   ProjectEntity,
   TaskEntity,
   SavingsApprovalEventEntity,
+  ProjectCodeCounterEntity,
 ];
 
 function bool(value: string | undefined, fallback: boolean): boolean {

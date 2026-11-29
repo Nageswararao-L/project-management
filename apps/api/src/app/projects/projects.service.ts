@@ -11,6 +11,8 @@ import {
   canViewPortfolio,
   computeProjectHealth,
   computeSavings,
+  formatProjectCode,
+  parseProjectCode,
   Project,
   ProjectSavingsInfo,
   ProjectStats,
@@ -34,6 +36,7 @@ import {
   ProjectQueryDto,
   UpdateProjectDto,
 } from './dto/project.dto';
+import { ProjectCodeCounterEntity } from './project-code-counter.entity';
 import { ProjectEntity } from './project.entity';
 
 type RawTaskStats = {
@@ -222,17 +225,71 @@ export class ProjectsService {
 
   async create(dto: CreateProjectDto): Promise<Project> {
     assertDateRange(dto.startDate, dto.endDate, 'Start date', 'End date');
-    await this.assertCodeFree(dto.code);
     await this.assertManager(dto.managerId);
-    const saved = await this.projects.save(
-      this.projects.create({
-        ...dto,
-        description: dto.description || null,
-        client: dto.client || null,
-        managerId: dto.managerId ?? null,
-      }),
-    );
-    return this.findOne(saved.id);
+    // The code is taken in the same transaction as the insert: the counter row
+    // stays locked until commit, and a failed insert doesn't use up a number.
+    const id = await this.dataSource.transaction(async (em) => {
+      const code = await this.nextProjectCode(em, new Date().getFullYear());
+      const saved = await em.save(
+        em.create(ProjectEntity, {
+          ...dto,
+          code,
+          description: dto.description || null,
+          client: dto.client || null,
+          managerId: dto.managerId ?? null,
+        }),
+      );
+      return saved.id;
+    });
+    return this.findOne(id);
+  }
+
+  /**
+   * The next free `PRJ-<year>-<number>` code, inside `em`'s transaction. The
+   * year's counter row is read with UPDLOCK, HOLDLOCK, which also locks the
+   * key when the row doesn't exist yet, so concurrent creates wait for each
+   * other and never get the same number. A new year starts above the highest
+   * existing code of that year; the counter never goes down, so numbers of
+   * deleted projects are not reused.
+   */
+  private async nextProjectCode(
+    em: EntityManager,
+    year: number,
+  ): Promise<string> {
+    const [counter] = (await em.query(
+      'SELECT lastNumber FROM project_code_counters WITH (UPDLOCK, HOLDLOCK) WHERE year = @0',
+      [year],
+    )) as { lastNumber: number }[];
+    let n = counter
+      ? counter.lastNumber
+      : await this.highestCodeNumber(em, year);
+    let code: string;
+    do {
+      code = formatProjectCode(year, ++n);
+    } while (await em.existsBy(ProjectEntity, { code }));
+
+    if (counter) {
+      await em.update(ProjectCodeCounterEntity, { year }, { lastNumber: n });
+    } else {
+      await em.insert(ProjectCodeCounterEntity, { year, lastNumber: n });
+    }
+    return code;
+  }
+
+  /** The highest number among existing `PRJ-<year>-<number>` codes, or 0. */
+  private async highestCodeNumber(
+    em: EntityManager,
+    year: number,
+  ): Promise<number> {
+    const rows = await em
+      .createQueryBuilder(ProjectEntity, 'p')
+      .select('p.code', 'code')
+      .where('p.code LIKE :prefix', { prefix: `PRJ-${year}-%` })
+      .getRawMany<{ code: string }>();
+    return rows.reduce((max, { code }) => {
+      const parsed = parseProjectCode(code);
+      return parsed?.year === year ? Math.max(max, parsed.n) : max;
+    }, 0);
   }
 
   async update(
@@ -247,9 +304,6 @@ export class ProjectsService {
       const endDate = dto.endDate ?? project.endDate;
       assertDateRange(startDate, endDate, 'Start date', 'End date');
 
-      if (dto.code && dto.code !== project.code) {
-        await this.assertCodeFree(dto.code, em);
-      }
       if (dto.managerId !== undefined) {
         await this.assertManager(dto.managerId, em);
       }
@@ -410,15 +464,6 @@ export class ProjectsService {
       project.savings = toSavingsJson(p);
     }
     return project;
-  }
-
-  private async assertCodeFree(
-    code: string,
-    em: EntityManager = this.projects.manager,
-  ) {
-    if (await em.existsBy(ProjectEntity, { code })) {
-      throw new ConflictException(`Project code ${code} is already in use`);
-    }
   }
 
   private async assertManager(

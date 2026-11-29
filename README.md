@@ -14,7 +14,8 @@ break them into tasks, track status and progress, and see which projects are at 
 
 - **Dashboard** – project/task counts, overdue tasks, upcoming deadlines (next 14 days),
   projects needing attention and team workload.
-- **Projects** – code, name, client, manager, start & end date, status and priority.
+- **Projects** – name, client, manager, start & end date, status and priority. Each new
+  project gets a code from the system, `PRJ-<year>-<number>` (e.g. `PRJ-2026-001`).
   Filter by status, priority, schedule health and manager; switch between a list and a
   portfolio **timeline (Gantt)** view.
 - **Project page** – details, progress vs. time elapsed, and its tasks as a
@@ -47,6 +48,8 @@ break them into tasks, track status and progress, and see which projects are at 
 | Editing the figures of waiting or approved savings restarts approval (back to _Not sent_)                                                                                             | API               |
 | A project with waiting or approved savings can't be deleted (set it to Cancelled)                                                                                                     | API               |
 | Cancelled projects are left out of the savings totals                                                                                                                                 | API               |
+| New projects get the code `PRJ-<year>-<number>` (number restarts at 001 each year); it can't be typed or changed                                                                      | API               |
+| A project number is never reused, even after the project is deleted                                                                                                                   | API               |
 
 ## Roles and permissions
 
@@ -90,15 +93,29 @@ Edit any figure in any state other than Not sent ──▶ Not sent (approval re
 - The Dashboard splits the totals into _Approved – achieved_ (completed projects),
   _Approved – expected_, _Waiting for approval_ and _Not sent_.
 
+**Calculation** (per month; per year = per month × 12):
+
+```
+Hours saved  = manual hours − system hours
+Cost before  = manual hours × cost per hour
+Cost after   = system hours × cost per hour + system cost per month
+Saved (USD)  = cost before − cost after
+```
+
+Savings show on the project page (_Savings_ card), in the projects list (_Saved / month_
+and _Approval_ columns), on the **Approvals** page and in the Dashboard's savings card.
+Cancelled projects are left out of all savings totals.
+
 ## Project structure
 
 ```
 apps/
   api/            NestJS REST API (TypeORM + mssql)
     src/app/
-      auth/       sign-in (JWT), global auth guard, @ManagerOnly()
+      auth/       sign-in (JWT), global auth guard, @CanManage() / @PortfolioOnly()
       members/    team members
-      projects/   projects + per-project task statistics
+      projects/   projects, generated codes, per-project task statistics
+      savings/    savings approval (send / approve / reject) and its history
       tasks/      tasks
       dashboard/  aggregated summary
       database/   connection config, migrations, demo seed
@@ -106,9 +123,10 @@ apps/
     src/
       api/        axios client + TanStack Query hooks
       components/ forms, Kanban board, Gantt chart, tables, tags
-      pages/      Dashboard, Projects, Project detail, Tasks, Team
+      pages/      Dashboard, Projects, Project detail, Tasks, Approvals, Team
 libs/
-  shared/         enums, API types and health calculation shared by api and web
+  shared/         enums, API types, health and savings calculations, permissions and
+                  project codes, shared by api and web (Vitest specs: `npm test`)
 ```
 
 ## Run with Docker Desktop (easiest)
@@ -244,6 +262,8 @@ that Admin then adds the team under **Team** and sets each person's password and
 | `npm run dev:api` / `npm run dev:web`       | Serve one app                                                |
 | `npm run build`                             | Production build of all projects (`apps/*/dist`)             |
 | `npm run typecheck`                         | Type-check all projects                                      |
+| `npm test`                                  | Unit tests of `libs/shared` (Vitest)                         |
+| `bash scripts/smoke-savings.sh`             | End-to-end check of savings, approvals and project codes     |
 | `npm run db:up` / `npm run db:down`         | Start/stop only the SQL Server container (for `npm run dev`) |
 | `npm run docker:up` / `npm run docker:down` | Build and run / stop the whole app in Docker                 |
 | `npm run docker:logs`                       | Follow the API logs                                          |
@@ -275,6 +295,24 @@ user's own data.
 | GET                         | `/api/health`                                                                             | API + database health check                                            |
 
 Multi-value filters accept comma-separated values, e.g. `?status=IN_PROGRESS,ON_HOLD`.
+
+Projects are created without a `code`: the API generates it (`PRJ-<year>-<number>`), and a
+`code` sent to POST or PATCH `/api/projects` is refused with 400.
+
+### End-to-end check
+
+`scripts/smoke-savings.sh` (bash, curl and node) signs in as the demo accounts and checks
+the savings rules, the approval flow and generated project codes against a running API.
+It changes and deletes demo projects, so run it only against a **fresh throwaway database
+with demo data** and the API on port 3100:
+
+```bash
+DB_NAME=PmSavingsCheck PORT=3100 SEED_DEMO_DATA=true npx nx serve api
+bash scripts/smoke-savings.sh   # in a second terminal; ends with "All savings checks passed"
+```
+
+Drop the database (`DROP DATABASE PmSavingsCheck`) before each run. Set `BASE` to point it
+at another API address (default `http://localhost:3100/api`).
 
 ## Database migrations
 

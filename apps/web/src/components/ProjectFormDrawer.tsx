@@ -136,39 +136,19 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
       }
     >
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Row gutter={16}>
-          <Col span={8}>
-            <Form.Item
-              name="code"
-              label="Code"
-              rules={[
-                { required: true, message: 'Enter a project code' },
-                {
-                  pattern: /^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$/,
-                  message: '2-20 letters, numbers, - or _',
-                },
-              ]}
-              normalize={(v?: string) => v?.toUpperCase()}
-            >
-              <Input placeholder="CRM-01" maxLength={20} />
-            </Form.Item>
-          </Col>
-          <Col span={16}>
-            <Form.Item
-              name="name"
-              label="Project name"
-              rules={[
-                {
-                  required: true,
-                  whitespace: true,
-                  message: 'Enter a project name',
-                },
-              ]}
-            >
-              <Input placeholder="Customer Portal Revamp" maxLength={150} />
-            </Form.Item>
-          </Col>
-        </Row>
+        <Form.Item
+          name="name"
+          label="Project name"
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              message: 'Enter a project name',
+            },
+          ]}
+        >
+          <Input placeholder="Customer Portal Revamp" maxLength={150} />
+        </Form.Item>
         <Form.Item
           name="schedule"
           label="Schedule (start – end date)"

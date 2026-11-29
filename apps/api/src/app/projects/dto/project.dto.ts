@@ -15,7 +15,6 @@ import {
   IsNumber,
   IsOptional,
   IsString,
-  Matches,
   Max,
   MaxLength,
   Min,
@@ -31,17 +30,8 @@ import {
 const MAX_HOURS = 99999999.99;
 const MAX_MONEY = 999999999999.99;
 
+/** No `code`: the API generates it on create (`PRJ-<year>-<number>`) and it never changes. */
 export class CreateProjectDto implements ProjectInput {
-  @ApiProperty({ example: 'CRM-01', description: 'Short unique project code' })
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toUpperCase() : value,
-  )
-  @Matches(/^[A-Z0-9][A-Z0-9_-]{1,19}$/, {
-    message:
-      'code must be 2-20 characters: letters, numbers, "-" or "_" (e.g. CRM-01)',
-  })
-  code!: string;
-
   @ApiProperty({ example: 'CRM Revamp' })
   @Trim()
   @IsString()

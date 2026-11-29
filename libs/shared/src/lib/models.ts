@@ -172,7 +172,6 @@ export interface DashboardSummary {
 
 /** Payloads accepted by the API. */
 export interface ProjectInput extends Partial<SavingsFigures> {
-  code: string;
   name: string;
   description?: string | null;
   client?: string | null;

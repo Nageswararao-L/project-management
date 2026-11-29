@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# End-to-end check of project savings and the approval flow against a running API.
+# End-to-end check of project savings, the approval flow and generated project
+# codes against a running API.
 #
 # Needs a FRESH database with the demo data (SEED_DEMO_DATA=true), because it moves
-# the demo projects through the approval flow and deletes two of them. Use a
+# the demo projects through the approval flow, deletes one of them and expects the
+# projects it creates to get this year's first codes (PRJ-<year>-001 ...). Use a
 # throwaway database, never your real one, e.g.:
 #   DB_NAME=PmSavingsCheck PORT=3100 SEED_DEMO_DATA=true npx nx serve api
 #   bash scripts/smoke-savings.sh
@@ -202,5 +204,54 @@ EXPECTED="$(js 'b.savings.approvedExpected.projects')"
 [ "$ACHIEVED" = 1 ] || fail "8. approvedAchieved.projects should be 1 (WEB-04), got '$ACHIEVED'"
 [ "$EXPECTED" = 1 ] || fail "8. approvedExpected.projects should be 1 (MOB-02), got '$EXPECTED'"
 pass "8. Dashboard totals and Meera's waiting-for-me count"
+
+# 9. Generated project codes ---------------------------------------------------------------
+YEAR="$(date +%Y)"
+NEW_PROJECT='{"name":"Smoke code check","status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
+
+create_project() { # -> sets STATUS and BODY
+  call POST /projects "$AARAV" "$NEW_PROJECT"
+  expect_status 201 "9. create a project without a code"
+}
+
+create_project
+P1="$(js 'b.id')"
+[ "$(js 'b.code')" = "PRJ-$YEAR-001" ] || fail "9. first new project should be PRJ-$YEAR-001, got '$(js 'b.code')'"
+create_project
+P2="$(js 'b.id')"
+[ "$(js 'b.code')" = "PRJ-$YEAR-002" ] || fail "9. second new project should be PRJ-$YEAR-002, got '$(js 'b.code')'"
+
+call PATCH "/projects/$P1" "$AARAV" '{"code":"MY-CODE"}'
+expect_status 400 "9. PATCH a project with a code"
+call POST /projects "$AARAV" '{"code":"MY-CODE","name":"Typed code","status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
+expect_status 400 "9. POST a project with a code"
+call GET "/projects/$P1" "$AARAV"
+expect_status 200 "9. read PRJ-$YEAR-001"
+[ "$(js 'b.code')" = "PRJ-$YEAR-001" ] || fail "9. PRJ-$YEAR-001's code changed to '$(js 'b.code')'"
+
+call DELETE "/projects/$P2" "$AARAV"
+expect_status 204 "9. delete PRJ-$YEAR-002"
+create_project
+[ "$(js 'b.code')" = "PRJ-$YEAR-003" ] || fail "9. after deleting -002 the next code should be PRJ-$YEAR-003, got '$(js 'b.code')'"
+
+for n in 1 2; do
+  curl -s -w $'\n%{http_code}' -X POST "$BASE/projects" \
+    -H "Authorization: Bearer $AARAV" -H 'Content-Type: application/json' \
+    -d "$NEW_PROJECT" > "$TMP/create$n" &
+done
+wait
+CODES=""
+for n in 1 2; do
+  out="$(cat "$TMP/create$n")"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+  expect_status 201 "9. parallel create $n"
+  CODES="$CODES $(js 'b.code')"
+done
+case "$CODES" in
+  " PRJ-$YEAR-004 PRJ-$YEAR-005" | " PRJ-$YEAR-005 PRJ-$YEAR-004") ;;
+  *) fail "9. parallel creates should get PRJ-$YEAR-004 and -005, got$CODES" ;;
+esac
+pass "9. Codes PRJ-$YEAR-001/-002 generated, code refused (400), -002 not reused (-003), parallel creates got$CODES"
 
 echo "All savings checks passed"
