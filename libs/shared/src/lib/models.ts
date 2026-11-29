@@ -2,6 +2,8 @@ import type {
   Priority,
   ProjectHealth,
   ProjectStatus,
+  SavingsApprovalAction,
+  SavingsApprovalStage,
   TaskStatus,
   UserRole,
 } from './enums.js';
@@ -37,6 +39,69 @@ export interface ProjectStats {
   health: ProjectHealth;
 }
 
+/** Monthly figures a manager enters to describe the savings of a project. */
+export interface SavingsFigures {
+  manualHoursPerMonth: number | null;
+  systemHoursPerMonth: number | null;
+  /** USD. */
+  costPerHour: number | null;
+  /** USD running cost of the system per month. */
+  systemCostPerMonth: number | null;
+}
+
+export interface SavingsCalculation {
+  savedHoursPerMonth: number;
+  savedHoursPerYear: number;
+  /** Whole number; null when manual hours are 0. */
+  savedHoursPercent: number | null;
+  /** Null when the cost per hour is unknown. */
+  costBeforePerMonth: number | null;
+  costAfterPerMonth: number | null;
+  savedCostPerMonth: number | null;
+  savedCostPerYear: number | null;
+  /** Null when the cost before is 0 or unknown. */
+  savedCostPercent: number | null;
+}
+
+export interface ProjectSavingsInfo extends SavingsFigures {
+  stage: SavingsApprovalStage;
+  sentById: number | null;
+  sentAt: string | null;
+  /** Null unless both hours are set. */
+  calc: SavingsCalculation | null;
+}
+
+export interface SavingsTotals {
+  projects: number;
+  savedHoursPerMonth: number;
+  savedCostPerMonth: number;
+  savedCostPerYear: number;
+}
+
+export interface DashboardSavings {
+  /** Approved and the project is completed. */
+  approvedAchieved: SavingsTotals;
+  /** Approved and the project is not completed. */
+  approvedExpected: SavingsTotals;
+  /** Any WAITING_* stage. */
+  waiting: SavingsTotals;
+  notSent: SavingsTotals;
+  /** Filled by the API. */
+  waitingForMe: number;
+}
+
+export interface SavingsApprovalEvent {
+  id: number;
+  projectId: number;
+  action: SavingsApprovalAction;
+  step: 1 | 2 | 3 | null;
+  memberId: number | null;
+  memberName: string;
+  comment: string | null;
+  figures: SavingsFigures;
+  createdAt: string;
+}
+
 export interface Project extends ProjectStats {
   id: number;
   code: string;
@@ -49,6 +114,8 @@ export interface Project extends ProjectStats {
   endDate: IsoDate;
   managerId: number | null;
   manager: Member | null;
+  /** Absent for the User role. */
+  savings?: ProjectSavingsInfo;
   createdAt: string;
   updatedAt: string;
 }
@@ -99,10 +166,12 @@ export interface DashboardSummary {
   overdueTasks: Task[];
   atRiskProjects: Project[];
   workload: MemberWithWorkload[];
+  /** Absent for the User role. */
+  savings?: DashboardSavings;
 }
 
 /** Payloads accepted by the API. */
-export interface ProjectInput {
+export interface ProjectInput extends Partial<SavingsFigures> {
   code: string;
   name: string;
   description?: string | null;
