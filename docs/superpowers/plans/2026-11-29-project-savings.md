@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Projects record manual vs system hours and their USD cost; the app shows hours and budget saved, and the figures go through Manager → Finance Manager → CEO approval, visible only to Admin, Manager, Finance Manager and CEO.
+**Goal:** Projects record manual vs system hours and their USD cost; the app shows hours and budget saved, and the figures go through Manager → Finance Manager → CEO approval, visible only to Admin, Manager, Finance Manager and CEO. Project codes become system-generated (`PRJ-<year>-<number>`).
 
 **Architecture:** All rules that both API and web need — roles/permissions, the savings calculation, the approval state machine, dashboard totals, USD formatting — are pure functions in `libs/shared`, unit-tested with Vitest. The API stores four figures plus the approval stage on `projects`, logs every approval event in a new `savings_approval_events` table, enforces every rule server-side, and strips savings from responses for Users. The web app replaces the single `isManager` flag with named permissions and adds a savings card, form section, Approvals page and dashboard card.
 
@@ -372,7 +372,36 @@ Behaviour:
 
 ---
 
-### Task 11: Final verification and review
+### Task 11: Automatic project codes
+
+**Files:**
+- Create: `libs/shared/src/lib/project-code.ts`, `libs/shared/src/lib/project-code.spec.ts`, `apps/api/src/app/database/migrations/1798000000003-project-code-counter.ts`, `apps/api/src/app/projects/project-code-counter.entity.ts`
+- Modify: `libs/shared/src/lib/models.ts` (`ProjectInput` loses `code`), `libs/shared/src/index.ts`, `apps/api/src/app/database/migrations/index.ts`, `apps/api/src/app/projects/dto/project.dto.ts`, `apps/api/src/app/projects/projects.service.ts`, `apps/web/src/components/ProjectFormDrawer.tsx`, `scripts/smoke-savings.sh`, `README.md`
+
+**Interfaces — Produces:**
+- `project-code.ts`: `formatProjectCode(year: number, n: number): string` (`PRJ-2026-001`; pads to 3 digits, longer numbers unpadded); `parseProjectCode(code: string): { year: number; n: number } | null` (only exact `PRJ-<4 digits>-<3+ digits>`).
+- Table `project_code_counters` (`year` int PK, `lastNumber` int NOT NULL) and `ProjectCodeCounterEntity`.
+- `ProjectsService.create` assigns `code`; `CreateProjectDto`/`UpdateProjectDto` have no `code` (with `forbidNonWhitelisted: true` in `main.ts`, sending `code` now gets 400 — that is the intended "can't be changed").
+
+Rules (spec section "Automatic project codes"):
+- Year = server's current year (`new Date().getFullYear()`).
+- Next number is taken inside the **same transaction** as the project insert, with locking that makes two concurrent creates get different numbers (e.g. `UPDATE … WITH (UPDLOCK, HOLDLOCK) SET lastNumber = lastNumber + 1 OUTPUT inserted.lastNumber WHERE year = @year`, inserting the row when missing).
+- A year's counter row, when first created, starts at the highest existing `PRJ-<year>-<n>` code's `n` (via `parseProjectCode`), else 0. If the generated code still exists, take the next number.
+- Numbers are never reused: deleting a project never lowers the counter.
+- Demo seed keeps its fixed codes (it inserts directly; no change needed).
+- Web: remove the Code input from `ProjectFormDrawer` (the name field takes the full row) and stop sending `code`; the drawer title keeps showing `Edit <code>`.
+
+- [ ] **Step 1: Write the failing test** `project-code.spec.ts`: `formatProjectCode(2026, 1) === 'PRJ-2026-001'`, `formatProjectCode(2026, 42) === 'PRJ-2026-042'`, `formatProjectCode(2026, 1000) === 'PRJ-2026-1000'`; `parseProjectCode('PRJ-2026-007')` → `{ year: 2026, n: 7 }`; `parseProjectCode('CRM-01')`, `parseProjectCode('PRJ-26-001')`, `parseProjectCode('prj-2026-001')` → `null`.
+- [ ] **Step 2:** `npm test` → FAIL. **Step 3:** Implement `project-code.ts`. **Step 4:** `npm test` → PASS.
+- [ ] **Step 5:** Implement the migration, entity, service, DTO and web changes.
+- [ ] **Step 6: Extend `scripts/smoke-savings.sh`** with: as Aarav create two projects without a code → codes `PRJ-<current year>-001` and `-002`; PATCH one with `code` → 400; delete the `-002` project, create another → `-003` (not reused); two creates fired in parallel → two different codes.
+- [ ] **Step 7:** README: replace the "code" wording in Features/business rules with the generated format and the never-reused rule.
+- [ ] **Step 8:** Fresh throwaway DB, API on 3100, `bash scripts/smoke-savings.sh` → `All savings checks passed`; `npm test`, `npm run typecheck`, `npm run build` → pass.
+- [ ] **Step 9:** Commit ("Generate project codes automatically as PRJ-<year>-<number>").
+
+---
+
+### Task 12: Final verification and review
 
 - [ ] **Step 1:** From a clean throwaway DB run `npm test`, `npm run typecheck`, `npm run build`, then the API on 3100 and `bash scripts/smoke-savings.sh` → all pass.
 - [ ] **Step 2:** Start the developer's normal setup (`npm run dev` against `ProjectManagement`) and confirm the migration runs on the existing data: Aarav is now Admin, existing projects show "Not sent", nothing else changed.
