@@ -66,7 +66,7 @@ Today there are two roles, `MANAGER` and `USER`. New set: `ADMIN`, `MANAGER`,
 | See savings (project page, list, dashboard)       | ✓     | ✓       | ✓           | ✓   | –         |
 | Enter savings figures                             | ✓     | ✓       | –           | –   | –         |
 | Send for approval                                 | ✓     | project lead only | – | –   | –         |
-| Approve / reject step 1 (not their own send)      | ✓     | ✓       | –           | –   | –         |
+| Approve / reject step 1                           | ✓     | not their own send | –           | –   | –         |
 | Approve / reject step 2                           | –     | –       | ✓           | –   | –         |
 | Approve / reject step 3                           | –     | –       | –           | ✓   | –         |
 
@@ -119,8 +119,8 @@ Edit any figure in any state other than Not sent ──▶ Not sent (approval re
   lead is the person in the project's "Project manager" field, and must be an active Admin or
   Manager to send. An Admin can also send (for projects with no lead, or a lead who can't).
   Needs manual hours, system hours and cost per hour filled in.
-- **Step 1 approver:** any active Manager or Admin **other than the person who sent** — nobody
-  approves their own figures.
+- **Step 1 approver:** any active Admin — even one who sent the figures (user's decision,
+  2026-11-30) — or any active Manager **other than the person who sent**.
 - **Step 2:** any active Finance Manager. **Step 3:** any active CEO.
 - **Reject:** at any step, reason required; goes back to *Not sent*. The figures stay so they
   can be fixed and sent again.

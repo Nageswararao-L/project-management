@@ -98,6 +98,9 @@ describe('whyCannotDecide', () => {
     it('allows an Admin who did not send', () => {
       expect(whyCannotDecide({ id: 3, role: R.Admin }, p())).toBeNull();
     });
+    it('allows an Admin to approve savings they sent themselves', () => {
+      expect(whyCannotDecide({ id: 1, role: R.Admin }, p())).toBeNull();
+    });
     it('refuses a Finance Manager', () => {
       expect(whyCannotDecide({ id: 2, role: R.FinanceManager }, p())).toEqual({
         kind: 'forbidden',

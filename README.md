@@ -63,7 +63,7 @@ break them into tasks, track status and progress, and see which projects are at 
 | See savings (project page, list, dashboard)    |   ✓   |         ✓         |        ✓        |      ✓      |            –             |
 | Enter savings figures                          |   ✓   |         ✓         |        –        |      –      |            –             |
 | Send for approval                              |   ✓   | project lead only |        –        |      –      |            –             |
-| Approve / reject step 1 (not their own send)   |   ✓   |         ✓         |        –        |      –      |            –             |
+| Approve / reject step 1                        |   ✓   | not their own send |        –        |      –      |            –             |
 | Approve / reject step 2                        |   –   |         –         |        ✓        |      –      |            –             |
 | Approve / reject step 3                        |   –   |         –         |        –        |      ✓      |            –             |
 
@@ -87,8 +87,8 @@ Edit any figure in any state other than Not sent ──▶ Not sent (approval re
 - The **project lead** (the project's manager, who must be an active Admin or Manager)
   sends the figures; an Admin can send too. Manual hours, system hours and cost per hour
   are required.
-- Step 1: any active Manager or Admin other than the sender. Step 2: any active Finance
-  Manager. Step 3: any active CEO.
+- Step 1: any active Admin (even one who sent the figures), or any active Manager other
+  than the sender. Step 2: any active Finance Manager. Step 3: any active CEO.
 - Every send, approval, rejection and restart is kept in the project's approval history
   (who, when, the figures at that moment and the rejection reason).
 - The Dashboard splits the totals into _Approved – achieved_ (completed projects),

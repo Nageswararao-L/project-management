@@ -66,7 +66,12 @@ export function whyCannotDecide(
 
   if (step === 1) {
     if (!canManage(actor.role)) return forbidden('Step 1 must be approved by a Manager.');
-    if (project.savings.sentById !== null && project.savings.sentById === actor.id) {
+    // An Admin may approve step 1 even for savings they sent; a Manager may not.
+    if (
+      actor.role !== UserRole.Admin &&
+      project.savings.sentById !== null &&
+      project.savings.sentById === actor.id
+    ) {
       return forbidden('You sent these savings, so another Manager must approve step 1.');
     }
     return null;
