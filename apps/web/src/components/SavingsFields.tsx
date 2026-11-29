@@ -37,7 +37,10 @@ function FigureField({
   );
 }
 
-/** The four savings figures of the project form; all optional. */
+/**
+ * The four savings figures of the project form; all optional. Labels stay short
+ * so they fit on one line and the inputs of a row line up; units are in the inputs.
+ */
 export function SavingsFields() {
   return (
     <>
@@ -46,7 +49,7 @@ export function SavingsFields() {
         <Col span={12}>
           <FigureField
             name="manualHoursPerMonth"
-            label="Manual hours per month"
+            label="Manual hours"
             tooltip="Hours the work takes by hand, before the system"
             max={MAX_HOURS}
             suffix="h / month"
@@ -55,7 +58,7 @@ export function SavingsFields() {
         <Col span={12}>
           <FigureField
             name="systemHoursPerMonth"
-            label="System hours per month"
+            label="System hours"
             tooltip="Hours the work still takes with the system"
             max={MAX_HOURS}
             suffix="h / month"
@@ -66,7 +69,7 @@ export function SavingsFields() {
         <Col span={12}>
           <FigureField
             name="costPerHour"
-            label="Cost per hour (USD)"
+            label="Cost per hour"
             tooltip="What one hour of staff time costs"
             max={MAX_MONEY}
             prefix="$"
@@ -75,10 +78,11 @@ export function SavingsFields() {
         <Col span={12}>
           <FigureField
             name="systemCostPerMonth"
-            label="System cost per month (USD)"
+            label="System cost"
             tooltip="Running cost of the system (licence, server, support). Blank counts as 0."
             max={MAX_MONEY}
             prefix="$"
+            suffix="/ month"
           />
         </Col>
       </Row>

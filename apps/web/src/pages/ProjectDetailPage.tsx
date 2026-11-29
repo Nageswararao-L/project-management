@@ -2,7 +2,6 @@ import {
   AppstoreOutlined,
   ArrowLeftOutlined,
   BarsOutlined,
-  DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ScheduleOutlined,
@@ -20,7 +19,6 @@ import {
   Col,
   Descriptions,
   Flex,
-  Popconfirm,
   Progress,
   Result,
   Row,
@@ -37,7 +35,8 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { useDeleteProject, useProject, useTasks } from '../api/hooks';
+import { useProject, useTasks } from '../api/hooks';
+import { DeleteProjectButton } from '../components/DeleteProjectButton';
 import { GanttChart } from '../components/GanttChart';
 import { KanbanBoard } from '../components/KanbanBoard';
 import { MemberAvatar } from '../components/MemberAvatar';
@@ -62,7 +61,6 @@ export function ProjectDetailPage() {
     { projectId: id },
     Number.isFinite(id),
   );
-  const deleteProject = useDeleteProject();
   const [editProject, setEditProject] = useState(false);
   const [taskDrawer, setTaskDrawer] = useState<{
     open: boolean;
@@ -122,20 +120,10 @@ export function ProjectDetailPage() {
             >
               Edit project
             </Button>
-            <Popconfirm
-              title={`Delete ${project.code}?`}
-              description="This also deletes all of its tasks."
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              onConfirm={async () => {
-                await deleteProject.mutateAsync(project.id);
-                navigate('/projects');
-              }}
-            >
-              <Button danger icon={<DeleteOutlined />}>
-                Delete
-              </Button>
-            </Popconfirm>
+            <DeleteProjectButton
+              project={project}
+              onDeleted={() => navigate('/projects')}
+            />
             <Button
               type="primary"
               icon={<PlusOutlined />}

@@ -10,6 +10,7 @@ import {
   formatUsd,
   type Project,
   type ProjectSavingsInfo,
+  SAVINGS_FIGURE_KEYS,
   SavingsApprovalAction,
   type SavingsApprovalEvent,
   SavingsApprovalStage,
@@ -22,11 +23,13 @@ import {
   Button,
   Card,
   Col,
+  Descriptions,
   Empty,
   Flex,
   Form,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Skeleton,
   Space,
@@ -157,6 +160,43 @@ function FiguresTable({
       dataSource={rows}
       pagination={false}
     />
+  );
+}
+
+/** The figures entered so far, when there are too few to calculate the savings. */
+function EnteredFigures({ savings }: { savings: ProjectSavingsInfo }) {
+  return (
+    <Flex vertical gap={12}>
+      <Descriptions
+        size="small"
+        column={{ xs: 1, sm: 2 }}
+        items={[
+          {
+            key: 'manual',
+            label: 'Manual hours per month',
+            children: hours(savings.manualHoursPerMonth),
+          },
+          {
+            key: 'system',
+            label: 'System hours per month',
+            children: hours(savings.systemHoursPerMonth),
+          },
+          {
+            key: 'perHour',
+            label: 'Cost per hour',
+            children: usd(savings.costPerHour),
+          },
+          {
+            key: 'systemCost',
+            label: 'System cost per month',
+            children: usd(savings.systemCostPerMonth),
+          },
+        ]}
+      />
+      <Typography.Text type="secondary">
+        Enter manual and system hours to calculate savings.
+      </Typography.Text>
+    </Flex>
   );
 }
 
@@ -333,10 +373,13 @@ function SavingsHistory({
 
 function RejectModal({
   projectId,
+  stage,
   open,
   onClose,
 }: {
   projectId: number;
+  /** The stage on screen; see useRejectSavings. */
+  stage: SavingsApprovalStage;
   open: boolean;
   onClose: () => void;
 }) {
@@ -347,7 +390,7 @@ function RejectModal({
     const values = await form.validateFields().catch(() => null);
     if (!values) return;
     const done = await reject
-      .mutateAsync({ id: projectId, reason: values.reason.trim() })
+      .mutateAsync({ id: projectId, stage, reason: values.reason.trim() })
       .catch(() => null); // error toast is shown by the mutation
     if (done) onClose();
   };
@@ -398,9 +441,17 @@ export function SavingsCard({ project, savings, onEdit }: Props) {
   const [rejecting, setRejecting] = useState(false);
 
   const subject: ApprovalSubject = { managerId: project.managerId, savings };
-  const canSend = !!user && whyCannotSend(user, subject) === null;
+  const sendRefusal = user ? whyCannotSend(user, subject) : null;
+  const canSend = !!user && sendRefusal === null;
+  // Instead of a missing Send button, Managers and Admins see why it's missing.
+  const whyNotSendable =
+    canManage && savings.stage === SavingsApprovalStage.NotSent
+      ? sendRefusal?.message
+      : undefined;
   const canDecide = !!user && whyCannotDecide(user, subject) === null;
   const { calc } = savings;
+  const hasFigures = SAVINGS_FIGURE_KEYS.some((key) => savings[key] !== null);
+  const action = { id: project.id, stage: savings.stage };
 
   return (
     <Card
@@ -417,7 +468,7 @@ export function SavingsCard({ project, savings, onEdit }: Props) {
               type="primary"
               icon={<SendOutlined />}
               loading={send.isPending}
-              onClick={() => send.mutate(project.id)}
+              onClick={() => send.mutate(action)}
             >
               Send for approval
             </Button>
@@ -431,50 +482,68 @@ export function SavingsCard({ project, savings, onEdit }: Props) {
               >
                 Reject
               </Button>
-              <Button
-                type="primary"
-                icon={<CheckOutlined />}
-                loading={approve.isPending}
-                onClick={() => approve.mutate(project.id)}
+              <Popconfirm
+                title="Approve these savings?"
+                okText="Approve"
+                onConfirm={() =>
+                  // error toast is shown by the mutation
+                  approve.mutateAsync(action).catch(() => undefined)
+                }
               >
-                Approve
-              </Button>
+                <Button
+                  type="primary"
+                  icon={<CheckOutlined />}
+                  loading={approve.isPending}
+                >
+                  Approve
+                </Button>
+              </Popconfirm>
             </>
           )}
         </Space>
       }
     >
-      {calc ? (
-        <Row gutter={[32, 24]}>
-          <Col xs={24} xl={14}>
-            <Flex vertical gap={24}>
-              <FiguresTable savings={savings} calc={calc} />
-              <ApprovalSteps stage={savings.stage} history={history} />
-            </Flex>
-          </Col>
-          <Col xs={24} xl={10}>
-            <SavingsHistory history={history} loading={historyLoading} />
-          </Col>
-        </Row>
-      ) : (
-        <Flex vertical gap={16}>
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="No savings entered yet."
-          >
-            {canManage && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={onEdit}>
-                Add savings
-              </Button>
+      <Flex vertical gap={16}>
+        {whyNotSendable && (
+          <Typography.Text type="secondary">{whyNotSendable}</Typography.Text>
+        )}
+        {hasFigures ? (
+          <Row gutter={[32, 24]}>
+            <Col xs={24} xl={14}>
+              {calc ? (
+                <Flex vertical gap={24}>
+                  <FiguresTable savings={savings} calc={calc} />
+                  <ApprovalSteps stage={savings.stage} history={history} />
+                </Flex>
+              ) : (
+                <EnteredFigures savings={savings} />
+              )}
+            </Col>
+            <Col xs={24} xl={10}>
+              <SavingsHistory history={history} loading={historyLoading} />
+            </Col>
+          </Row>
+        ) : (
+          <>
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="No savings entered yet."
+            >
+              {canManage && (
+                <Button type="primary" icon={<PlusOutlined />} onClick={onEdit}>
+                  Add savings
+                </Button>
+              )}
+            </Empty>
+            {history.length > 0 && (
+              <SavingsHistory history={history} loading={false} />
             )}
-          </Empty>
-          {history.length > 0 && (
-            <SavingsHistory history={history} loading={false} />
-          )}
-        </Flex>
-      )}
+          </>
+        )}
+      </Flex>
       <RejectModal
         projectId={project.id}
+        stage={savings.stage}
         open={rejecting}
         onClose={() => setRejecting(false)}
       />

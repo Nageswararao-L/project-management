@@ -1,4 +1,5 @@
 import {
+  changedSavingsFigures,
   Priority,
   type Project,
   type ProjectInput,
@@ -100,12 +101,16 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
       });
       if (!confirmed) return;
     }
+    // An edit sends only the figures that changed, so it never overwrites
+    // figures someone else changed meanwhile with the ones loaded here.
+    const figuresToSend =
+      figures && savings ? changedSavingsFigures(savings, figures) : figures;
     const saved = await save
       .mutateAsync({
         id: project?.id,
         data: {
           ...rest,
-          ...figures,
+          ...figuresToSend,
           description: rest.description || null,
           client: rest.client || null,
           managerId: rest.managerId ?? null,

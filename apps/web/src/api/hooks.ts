@@ -104,7 +104,8 @@ export function useMembers() {
 
 /**
  * Mutation that refreshes every cached list afterwards (stats such as progress,
- * health and workload depend on several resources) and reports errors.
+ * health and workload depend on several resources) and reports errors. Failures
+ * refresh too, so a page that was out of date shows the current state.
  */
 function useApiMutation<TVars, TResult>(
   fn: (vars: TVars) => Promise<TResult>,
@@ -120,6 +121,7 @@ function useApiMutation<TVars, TResult>(
     },
     onError: (error) => {
       message.error(errorMessage(error));
+      return queryClient.invalidateQueries();
     },
   });
 }
@@ -140,25 +142,38 @@ export const useDeleteProject = () =>
     'Project deleted',
   );
 
+/**
+ * A savings action on project `id`. `stage` is the stage the page shows: when the
+ * savings have moved on since, the API refuses with 409 and the page refreshes.
+ */
+interface SavingsAction {
+  id: number;
+  stage: SavingsApprovalStage;
+}
+
 export const useSendSavings = () =>
   useApiMutation(
-    (id: number) =>
-      http.post<Project>(`/projects/${id}/savings/send`).then((r) => r.data),
+    ({ id, stage }: SavingsAction) =>
+      http
+        .post<Project>(`/projects/${id}/savings/send`, { stage })
+        .then((r) => r.data),
     'Savings sent for approval',
   );
 
 export const useApproveSavings = () =>
   useApiMutation(
-    (id: number) =>
-      http.post<Project>(`/projects/${id}/savings/approve`).then((r) => r.data),
+    ({ id, stage }: SavingsAction) =>
+      http
+        .post<Project>(`/projects/${id}/savings/approve`, { stage })
+        .then((r) => r.data),
     'Savings approved',
   );
 
 export const useRejectSavings = () =>
   useApiMutation(
-    ({ id, reason }: { id: number; reason: string }) =>
+    ({ id, stage, reason }: SavingsAction & { reason: string }) =>
       http
-        .post<Project>(`/projects/${id}/savings/reject`, { reason })
+        .post<Project>(`/projects/${id}/savings/reject`, { stage, reason })
         .then((r) => r.data),
     'Savings rejected',
   );

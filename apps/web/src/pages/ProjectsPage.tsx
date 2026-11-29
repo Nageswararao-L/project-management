@@ -1,6 +1,5 @@
 import {
   BarsOutlined,
-  DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ScheduleOutlined,
@@ -18,7 +17,6 @@ import {
   Card,
   Flex,
   Input,
-  Popconfirm,
   Progress,
   Segmented,
   Select,
@@ -30,13 +28,9 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  type ProjectFilters,
-  useDeleteProject,
-  useMembers,
-  useProjects,
-} from '../api/hooks';
+import { type ProjectFilters, useMembers, useProjects } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
+import { DeleteProjectButton } from '../components/DeleteProjectButton';
 import { GanttChart } from '../components/GanttChart';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { ProjectFormDrawer } from '../components/ProjectFormDrawer';
@@ -76,7 +70,6 @@ export function ProjectsPage() {
     search: debouncedSearch,
   });
   const { data: members = [] } = useMembers();
-  const deleteProject = useDeleteProject();
 
   const update = (patch: Partial<ProjectFilters>) =>
     setFilters((f) => ({ ...f, ...patch }));
@@ -218,15 +211,7 @@ export function ProjectsPage() {
               onClick={() => setDrawer({ open: true, project: p })}
             />
           </Tooltip>
-          <Popconfirm
-            title={`Delete ${p.code}?`}
-            description="This also deletes all of its tasks."
-            okText="Delete"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => deleteProject.mutateAsync(p.id)}
-          >
-            <Button type="text" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          <DeleteProjectButton project={p} compact />
         </Space>
       ),
     },
