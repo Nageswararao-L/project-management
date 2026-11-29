@@ -14,6 +14,7 @@ import {
   Project,
   ProjectSavingsInfo,
   ProjectStats,
+  ProjectStatus,
   SavingsApprovalAction,
   SavingsApprovalStage,
   SavingsFigures,
@@ -97,10 +98,18 @@ export function toSavingsJson(p: ProjectEntity): ProjectSavingsInfo {
   };
 }
 
-/** Whether the viewer may approve or reject the project's savings right now. */
+/**
+ * Whether the project's savings wait for the viewer's decision ("waiting for me").
+ * Cancelled projects never count, as in the savings totals, though they can
+ * still be approved or rejected.
+ */
 export function isWaitingFor(viewer: ApprovalActor, project: Project): boolean {
   const { managerId, savings } = project;
-  return !!savings && whyCannotDecide(viewer, { managerId, savings }) === null;
+  return (
+    project.status !== ProjectStatus.Cancelled &&
+    !!savings &&
+    whyCannotDecide(viewer, { managerId, savings }) === null
+  );
 }
 
 @Injectable()
@@ -188,14 +197,24 @@ export class ProjectsService {
     return this.toJson(project, stats.get(id), viewer);
   }
 
-  /** Pass a transaction's `em` to read the project inside that transaction. */
-  async getEntity(
-    id: number,
-    em: EntityManager = this.projects.manager,
-  ): Promise<ProjectEntity> {
-    const project = await em.findOne(ProjectEntity, {
+  async getEntity(id: number): Promise<ProjectEntity> {
+    const project = await this.projects.findOne({
       where: { id },
       relations: { manager: true },
+    });
+    if (!project) throw new NotFoundException(`Project #${id} not found`);
+    return project;
+  }
+
+  /**
+   * Reads the project inside `em`'s transaction and locks its row until the
+   * transaction ends (UPDLOCK), so edits, sends and approvals of one project
+   * run one after another and each sees the others' result.
+   */
+  async lockEntity(em: EntityManager, id: number): Promise<ProjectEntity> {
+    const project = await em.findOne(ProjectEntity, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
     });
     if (!project) throw new NotFoundException(`Project #${id} not found`);
     return project;
@@ -221,54 +240,47 @@ export class ProjectsService {
     dto: UpdateProjectDto,
     actor: MemberEntity,
   ): Promise<Project> {
-    const project = await this.getEntity(id);
-    const startDate = dto.startDate ?? project.startDate;
-    const endDate = dto.endDate ?? project.endDate;
-    assertDateRange(startDate, endDate, 'Start date', 'End date');
-
-    if (dto.code && dto.code !== project.code) {
-      await this.assertCodeFree(dto.code);
-    }
-    if (dto.managerId !== undefined) {
-      await this.assertManager(dto.managerId);
-    }
-    if (startDate !== project.startDate || endDate !== project.endDate) {
-      const outside = await this.tasks
-        .createQueryBuilder('t')
-        .where('t.projectId = :id', { id })
-        .andWhere('(t.startDate < :startDate OR t.dueDate > :endDate)', {
-          startDate,
-          endDate,
-        })
-        .getCount();
-      if (outside > 0) {
-        throw new BadRequestException(
-          `${outside} task(s) fall outside ${startDate} – ${endDate}. ` +
-            'Reschedule those tasks first, or choose dates that cover them.',
-        );
-      }
-    }
-
-    // Changing figures that are waiting or approved restarts approval; saving the
-    // same figures (or editing only other fields) leaves the stage alone.
-    const oldFigures = savingsFigures(project);
-    const newFigures = mergeFigures(oldFigures, dto);
-    const restart =
-      project.savingsStage !== SavingsApprovalStage.NotSent &&
-      !savingsFiguresEqual(oldFigures, newFigures);
-
-    // The loaded relation would otherwise override a changed managerId on save.
-    // The stage columns are left out so a send or approval made since loading is
-    // not overwritten; only changeSavingsStage writes them.
-    const {
-      manager: _manager,
-      savingsStage: _stage,
-      savingsSentById: _sentById,
-      savingsSentAt: _sentAt,
-      ...rest
-    } = project;
     await this.dataSource.transaction(async (em) => {
-      await em.save(ProjectEntity, { ...rest, ...dto });
+      // Locked, so the restart decision below sees the current stage and figures.
+      const project = await this.lockEntity(em, id);
+      const startDate = dto.startDate ?? project.startDate;
+      const endDate = dto.endDate ?? project.endDate;
+      assertDateRange(startDate, endDate, 'Start date', 'End date');
+
+      if (dto.code && dto.code !== project.code) {
+        await this.assertCodeFree(dto.code, em);
+      }
+      if (dto.managerId !== undefined) {
+        await this.assertManager(dto.managerId, em);
+      }
+      if (startDate !== project.startDate || endDate !== project.endDate) {
+        const outside = await em
+          .createQueryBuilder(TaskEntity, 't')
+          .where('t.projectId = :id', { id })
+          .andWhere('(t.startDate < :startDate OR t.dueDate > :endDate)', {
+            startDate,
+            endDate,
+          })
+          .getCount();
+        if (outside > 0) {
+          throw new BadRequestException(
+            `${outside} task(s) fall outside ${startDate} – ${endDate}. ` +
+              'Reschedule those tasks first, or choose dates that cover them.',
+          );
+        }
+      }
+
+      // Changing figures that are waiting or approved restarts approval; saving the
+      // same figures (or editing only other fields) leaves the stage alone.
+      const oldFigures = savingsFigures(project);
+      const newFigures = mergeFigures(oldFigures, dto);
+      const restart =
+        project.savingsStage !== SavingsApprovalStage.NotSent &&
+        !savingsFiguresEqual(oldFigures, newFigures);
+
+      // Only the fields in the DTO are written; the stage columns change only
+      // through changeSavingsStage.
+      await em.save(ProjectEntity, { id, ...dto });
       if (restart) {
         await this.changeSavingsStage(em, project, actor, {
           to: SavingsApprovalStage.NotSent,
@@ -400,16 +412,22 @@ export class ProjectsService {
     return project;
   }
 
-  private async assertCodeFree(code: string) {
-    if (await this.projects.existsBy({ code })) {
+  private async assertCodeFree(
+    code: string,
+    em: EntityManager = this.projects.manager,
+  ) {
+    if (await em.existsBy(ProjectEntity, { code })) {
       throw new ConflictException(`Project code ${code} is already in use`);
     }
   }
 
-  private async assertManager(managerId?: number | null) {
+  private async assertManager(
+    managerId?: number | null,
+    em: EntityManager = this.members.manager,
+  ) {
     if (
       managerId != null &&
-      !(await this.members.existsBy({ id: managerId }))
+      !(await em.existsBy(MemberEntity, { id: managerId }))
     ) {
       throw new BadRequestException(`Team member #${managerId} does not exist`);
     }

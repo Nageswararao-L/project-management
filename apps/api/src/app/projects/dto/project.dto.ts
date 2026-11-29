@@ -20,7 +20,12 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { IsIsoDate, ToArray, Trim } from '../../common/validation';
+import {
+  IsIsoDate,
+  MaxTwoDecimals,
+  ToArray,
+  Trim,
+} from '../../common/validation';
 
 /** Largest values the `decimal(10,2)` hours and `decimal(14,2)` money columns hold. */
 const MAX_HOURS = 99999999.99;
@@ -83,7 +88,8 @@ export class CreateProjectDto implements ProjectInput {
     description: 'Hours per month the work takes by hand',
   })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber()
+  @MaxTwoDecimals()
   @Min(0)
   @Max(MAX_HOURS)
   manualHoursPerMonth?: number | null;
@@ -94,7 +100,8 @@ export class CreateProjectDto implements ProjectInput {
     description: 'Hours per month the work still takes with the system',
   })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber()
+  @MaxTwoDecimals()
   @Min(0)
   @Max(MAX_HOURS)
   systemHoursPerMonth?: number | null;
@@ -105,7 +112,8 @@ export class CreateProjectDto implements ProjectInput {
     description: 'USD cost of one hour of staff time',
   })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber()
+  @MaxTwoDecimals()
   @Min(0)
   @Max(MAX_MONEY)
   costPerHour?: number | null;
@@ -116,7 +124,8 @@ export class CreateProjectDto implements ProjectInput {
     description: 'USD running cost of the system per month (blank counts as 0)',
   })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber()
+  @MaxTwoDecimals()
   @Min(0)
   @Max(MAX_MONEY)
   systemCostPerMonth?: number | null;

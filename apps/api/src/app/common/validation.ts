@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsISO8601, Matches } from 'class-validator';
+import { IsISO8601, Matches, ValidateBy } from 'class-validator';
 
 /** Validates a `YYYY-MM-DD` calendar date. */
 export function IsIsoDate(): PropertyDecorator {
@@ -11,6 +11,20 @@ export function IsIsoDate(): PropertyDecorator {
     })(target, key);
   };
 }
+
+/**
+ * At most two decimal places. Replaces `IsNumber({ maxDecimalPlaces: 2 })`, which
+ * throws (HTTP 500) on values such as 1e-7 whose string form has no ".".
+ */
+export const MaxTwoDecimals = () =>
+  ValidateBy({
+    name: 'maxTwoDecimals',
+    validator: {
+      validate: (value: unknown) =>
+        typeof value === 'number' && Number(value.toFixed(2)) === value,
+      defaultMessage: () => '$property can have at most 2 decimal places',
+    },
+  });
 
 export const Trim = () =>
   Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));

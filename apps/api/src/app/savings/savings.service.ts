@@ -107,8 +107,8 @@ export class SavingsService {
   }
 
   /**
-   * Re-reads the project inside a transaction, lets `decide` check the rules
-   * against that fresh state, then changes the stage and records the event.
+   * Re-reads and locks the project inside a transaction, lets `decide` check the
+   * rules against that fresh state, then changes the stage and records the event.
    * Returns the project as the actor sees it.
    */
   private async act(
@@ -117,7 +117,7 @@ export class SavingsService {
     decide: (project: ProjectEntity) => SavingsStageChange,
   ): Promise<Project> {
     await this.dataSource.transaction(async (em) => {
-      const project = await this.projects.getEntity(id, em);
+      const project = await this.projects.lockEntity(em, id);
       await this.projects.changeSavingsStage(
         em,
         project,
