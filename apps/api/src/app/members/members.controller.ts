@@ -10,26 +10,28 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, ManagerOnly } from '../auth/decorators';
+import { CanManage, CurrentUser, PortfolioOnly } from '../auth/decorators';
 import { CreateMemberDto, UpdateMemberDto } from './dto/member.dto';
 import { MemberEntity } from './member.entity';
 import { MembersService } from './members.service';
 
 @ApiTags('Team members')
 @ApiBearerAuth()
-@ManagerOnly()
+@CanManage()
 @Controller('members')
 export class MembersController {
   constructor(private readonly service: MembersService) {}
 
+  // Finance Managers and CEOs need the list too (filters, names).
+  @PortfolioOnly()
   @Get()
   findAll() {
     return this.service.findAll();
   }
 
   @Post()
-  create(@Body() dto: CreateMemberDto) {
-    return this.service.create(dto);
+  create(@Body() dto: CreateMemberDto, @CurrentUser() user: MemberEntity) {
+    return this.service.create(dto, user);
   }
 
   @Patch(':id')
@@ -38,7 +40,7 @@ export class MembersController {
     @Body() dto: UpdateMemberDto,
     @CurrentUser() user: MemberEntity,
   ) {
-    return this.service.update(id, dto, user.id);
+    return this.service.update(id, dto, user);
   }
 
   @Delete(':id')
@@ -47,6 +49,6 @@ export class MembersController {
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: MemberEntity,
   ) {
-    return this.service.remove(id, user.id);
+    return this.service.remove(id, user);
   }
 }

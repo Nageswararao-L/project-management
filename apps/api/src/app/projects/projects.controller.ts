@@ -11,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, ManagerOnly } from '../auth/decorators';
+import { CanManage, CurrentUser } from '../auth/decorators';
 import { MemberEntity } from '../members/member.entity';
 import {
   CreateProjectDto,
@@ -39,19 +39,19 @@ export class ProjectsController {
     return this.service.findOne(id, user);
   }
 
-  @ManagerOnly()
+  @CanManage()
   @Post()
   create(@Body() dto: CreateProjectDto) {
     return this.service.create(dto);
   }
 
-  @ManagerOnly()
+  @CanManage()
   @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateProjectDto) {
     return this.service.update(id, dto);
   }
 
-  @ManagerOnly()
+  @CanManage()
   @Delete(':id')
   @HttpCode(204)
   remove(@Param('id', ParseIntPipe) id: number) {

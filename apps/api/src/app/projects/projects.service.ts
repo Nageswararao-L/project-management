@@ -6,12 +6,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  canViewPortfolio,
   computeProjectHealth,
   Project,
   ProjectStats,
   TaskStatus,
   toIsoDate,
-  UserRole,
 } from '@pm/shared';
 import { Brackets, In, Repository } from 'typeorm';
 import { assertDateRange } from '../common/validation';
@@ -44,7 +44,7 @@ export class ProjectsService {
     private readonly members: Repository<MemberEntity>,
   ) {}
 
-  /** Users (non-managers) only see projects that have a task assigned to them. */
+  /** Users (no portfolio view) only see projects that have a task assigned to them. */
   async findAll(
     query: ProjectQueryDto = {},
     viewer?: MemberEntity,
@@ -55,7 +55,7 @@ export class ProjectsService {
       .orderBy('p.endDate', 'ASC')
       .addOrderBy('p.name', 'ASC');
 
-    if (viewer && viewer.role !== UserRole.Manager) {
+    if (viewer && !canViewPortfolio(viewer.role)) {
       qb.andWhere(
         'EXISTS (SELECT 1 FROM tasks vt WHERE vt.projectId = p.id AND vt.assigneeId = :viewerId)',
         { viewerId: viewer.id },
@@ -95,7 +95,7 @@ export class ProjectsService {
     const project = await this.getEntity(id);
     if (
       viewer &&
-      viewer.role !== UserRole.Manager &&
+      !canViewPortfolio(viewer.role) &&
       !(await this.tasks.existsBy({ projectId: id, assigneeId: viewer.id }))
     ) {
       throw new NotFoundException(`Project #${id} not found`);

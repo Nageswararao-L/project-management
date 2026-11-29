@@ -41,8 +41,8 @@ export const DEMO_PASSWORD = 'Password@123';
  * On startup:
  * - inserts sample data (dates relative to today) into an empty database
  *   when SEED_DEMO_DATA=true, so the dashboard has something to show;
- * - creates the first manager account from ADMIN_EMAIL / ADMIN_PASSWORD
- *   when no manager can sign in yet.
+ * - creates the first Admin account from ADMIN_EMAIL / ADMIN_PASSWORD
+ *   when no Admin can sign in yet.
  */
 @Injectable()
 export class SeedService implements OnApplicationBootstrap {
@@ -60,19 +60,19 @@ export class SeedService implements OnApplicationBootstrap {
 
   private async ensureAdmin() {
     const members = this.dataSource.getRepository(MemberEntity);
-    const managerCanSignIn = await members
+    const adminCanSignIn = await members
       .createQueryBuilder('m')
-      .where('m.role = :role', { role: UserRole.Manager })
+      .where('m.role = :role', { role: UserRole.Admin })
       .andWhere('m.isActive = 1')
       .andWhere('m.passwordHash IS NOT NULL')
       .getExists();
-    if (managerCanSignIn) return;
+    if (adminCanSignIn) return;
 
     const email = this.config.get<string>('ADMIN_EMAIL')?.trim().toLowerCase();
     const password = this.config.get<string>('ADMIN_PASSWORD');
     if (!email || !password) {
       this.logger.warn(
-        'No manager account can sign in. Set ADMIN_EMAIL and ADMIN_PASSWORD to create one.',
+        'No Admin account can sign in. Set ADMIN_EMAIL and ADMIN_PASSWORD to create one.',
       );
       return;
     }
@@ -81,11 +81,11 @@ export class SeedService implements OnApplicationBootstrap {
       ...existing,
       email,
       name: existing?.name ?? this.config.get('ADMIN_NAME', 'Administrator'),
-      role: UserRole.Manager,
+      role: UserRole.Admin,
       isActive: true,
       passwordHash: await hashPassword(password),
     });
-    this.logger.log(`Manager account ready: ${email}`);
+    this.logger.log(`Admin account ready: ${email}`);
   }
 
   private async seedDemoData() {

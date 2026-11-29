@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  canViewPortfolio,
   CLOSED_PROJECT_STATUSES,
   DashboardSummary,
   daysBetween,
@@ -9,7 +10,6 @@ import {
   TaskStatus,
   toIsoDate,
   UpcomingDeadline,
-  UserRole,
 } from '@pm/shared';
 import { MoreThanOrEqual, Repository } from 'typeorm';
 import { MemberEntity } from '../members/member.entity';
@@ -39,9 +39,9 @@ export class DashboardService {
     private readonly tasks: Repository<TaskEntity>,
   ) {}
 
-  /** Managers get the whole portfolio; users get a summary of their own tasks. */
+  /** Portfolio roles get the whole portfolio; users get a summary of their own tasks. */
   async getSummary(viewer: MemberEntity): Promise<DashboardSummary> {
-    const scopedToUser = viewer.role !== UserRole.Manager;
+    const scopedToUser = !canViewPortfolio(viewer.role);
     const own = scopedToUser ? { assigneeId: viewer.id } : {};
     const today = toIsoDate(new Date());
     const thirtyDaysAgo = new Date();

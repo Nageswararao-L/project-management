@@ -57,7 +57,7 @@ export class AuthGuard implements CanActivate {
 
     const roles = this.reflector.getAllAndOverride<UserRole[]>(ROLES, targets);
     if (roles?.length && !roles.includes(member.role)) {
-      throw new ForbiddenException('Only managers can do this');
+      throw new ForbiddenException("You don't have permission to do this.");
     }
     return true;
   }
