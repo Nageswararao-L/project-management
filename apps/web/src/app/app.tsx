@@ -1,4 +1,5 @@
 import {
+  AuditOutlined,
   CheckSquareOutlined,
   DashboardOutlined,
   LogoutOutlined,
@@ -26,6 +27,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { RoleTag } from '../components/tags';
+import { ApprovalsPage } from '../pages/ApprovalsPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ProjectDetailPage } from '../pages/ProjectDetailPage';
@@ -33,7 +35,7 @@ import { ProjectsPage } from '../pages/ProjectsPage';
 import { TasksPage } from '../pages/TasksPage';
 import { TeamPage } from '../pages/TeamPage';
 
-const navItems = (portfolio: boolean, manage: boolean) => [
+const navItems = (portfolio: boolean, manage: boolean, savings: boolean) => [
   { key: '/dashboard', icon: <DashboardOutlined />, label: 'Dashboard' },
   {
     key: '/projects',
@@ -45,6 +47,9 @@ const navItems = (portfolio: boolean, manage: boolean) => [
     icon: <CheckSquareOutlined />,
     label: portfolio ? 'Tasks' : 'My tasks',
   },
+  ...(savings
+    ? [{ key: '/approvals', icon: <AuditOutlined />, label: 'Approvals' }]
+    : []),
   ...(manage ? [{ key: '/team', icon: <TeamOutlined />, label: 'Team' }] : []),
 ];
 
@@ -56,7 +61,8 @@ interface Props {
 export function App({ darkMode, onToggleDarkMode }: Props) {
   const { pathname } = useLocation();
   const { token } = theme.useToken();
-  const { user, loading, canManage, canViewPortfolio, logout } = useAuth();
+  const { user, loading, canManage, canViewPortfolio, canSeeSavings, logout } =
+    useAuth();
   const [collapsed, setCollapsed] = useState(false);
 
   if (loading) {
@@ -68,7 +74,7 @@ export function App({ darkMode, onToggleDarkMode }: Props) {
   }
   if (!user) return <LoginPage />;
 
-  const NAV = navItems(canViewPortfolio, canManage);
+  const NAV = navItems(canViewPortfolio, canManage, canSeeSavings);
   const selected =
     NAV.find((n) => pathname.startsWith(n.key))?.key ?? '/dashboard';
 
@@ -153,6 +159,16 @@ export function App({ darkMode, onToggleDarkMode }: Props) {
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/projects/:id" element={<ProjectDetailPage />} />
             <Route path="/tasks" element={<TasksPage />} />
+            <Route
+              path="/approvals"
+              element={
+                canSeeSavings ? (
+                  <ApprovalsPage />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
+              }
+            />
             <Route
               path="/team"
               element={

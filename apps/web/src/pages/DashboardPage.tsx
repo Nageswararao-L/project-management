@@ -36,6 +36,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useDashboard } from '../api/hooks';
 import { BarRows } from '../components/BarRows';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { SavingsSummaryCard } from '../components/SavingsSummaryCard';
 import { TaskFormDrawer } from '../components/TaskFormDrawer';
 import {
   HEALTH_HEX,
@@ -125,6 +126,8 @@ export function DashboardPage() {
           </Col>
         ))}
       </Row>
+
+      {data.savings && <SavingsSummaryCard savings={data.savings} />}
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8}>
