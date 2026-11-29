@@ -5,6 +5,14 @@ export const DATE_FORMAT = 'DD MMM YYYY';
 export const formatDate = (value?: string | null) =>
   value ? dayjs(value).format(DATE_FORMAT) : '—';
 
+const hoursFormat = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+});
+
+/** `1,200 h`, `12.5 h` */
+export const formatHours = (value: number) =>
+  `${hoursFormat.format(value + 0)} h`;
+
 export const toApiDate = (value: dayjs.Dayjs) => value.format('YYYY-MM-DD');
 
 /** Inclusive number of calendar days between two ISO dates. */

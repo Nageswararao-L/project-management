@@ -42,6 +42,7 @@ import { GanttChart } from '../components/GanttChart';
 import { KanbanBoard } from '../components/KanbanBoard';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { ProjectFormDrawer } from '../components/ProjectFormDrawer';
+import { SavingsCard } from '../components/SavingsCard';
 import { TaskFormDrawer } from '../components/TaskFormDrawer';
 import { TaskTable } from '../components/TaskTable';
 import {
@@ -55,7 +56,7 @@ import { durationDays, formatDate, relativeDays } from '../utils/format';
 export function ProjectDetailPage() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
-  const { canManage } = useAuth();
+  const { canManage, canSeeSavings } = useAuth();
   const { data: project, isLoading, error } = useProject(id);
   const { data: tasks = [], isLoading: tasksLoading } = useTasks(
     { projectId: id },
@@ -257,6 +258,14 @@ export function ProjectDetailPage() {
           </Card>
         </Col>
       </Row>
+
+      {canSeeSavings && project.savings && (
+        <SavingsCard
+          project={project}
+          savings={project.savings}
+          onEdit={() => setEditProject(true)}
+        />
+      )}
 
       <Card>
         <Tabs

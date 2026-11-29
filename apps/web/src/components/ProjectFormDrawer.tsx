@@ -3,8 +3,12 @@ import {
   type Project,
   type ProjectInput,
   ProjectStatus,
+  SavingsApprovalStage,
+  type SavingsFigures,
+  savingsFiguresEqual,
 } from '@pm/shared';
 import {
+  App,
   Button,
   Col,
   DatePicker,
@@ -18,7 +22,9 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect } from 'react';
 import { useMembers, useSaveProject } from '../api/hooks';
+import { useAuth } from '../auth/AuthContext';
 import { DATE_FORMAT, durationDays, toApiDate } from '../utils/format';
+import { SavingsFields } from './SavingsFields';
 import { PRIORITY_OPTIONS, PROJECT_STATUS_OPTIONS } from './tags';
 
 interface FormValues extends Omit<ProjectInput, 'startDate' | 'endDate'> {
@@ -34,6 +40,8 @@ interface Props {
 
 export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
   const [form] = Form.useForm<FormValues>();
+  const { modal } = App.useApp();
+  const { canSeeSavings } = useAuth();
   const { data: members = [] } = useMembers();
   const save = useSaveProject();
   const schedule = Form.useWatch('schedule', form);
@@ -42,8 +50,13 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
     if (!open) return;
     form.resetFields();
     if (project) {
+      const { savings } = project;
       form.setFieldsValue({
         ...project,
+        manualHoursPerMonth: savings?.manualHoursPerMonth,
+        systemHoursPerMonth: savings?.systemHoursPerMonth,
+        costPerHour: savings?.costPerHour,
+        systemCostPerMonth: savings?.systemCostPerMonth,
         schedule: [dayjs(project.startDate), dayjs(project.endDate)],
       });
     } else {
@@ -59,13 +72,40 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
     if (!values) return;
     const {
       schedule: [start, end],
+      manualHoursPerMonth,
+      systemHoursPerMonth,
+      costPerHour,
+      systemCostPerMonth,
       ...rest
     } = values;
+    // The savings fields are only in the form for roles that see savings.
+    const figures: SavingsFigures | null = canSeeSavings
+      ? {
+          manualHoursPerMonth: manualHoursPerMonth ?? null,
+          systemHoursPerMonth: systemHoursPerMonth ?? null,
+          costPerHour: costPerHour ?? null,
+          systemCostPerMonth: systemCostPerMonth ?? null,
+        }
+      : null;
+    const savings = project?.savings;
+    if (
+      figures &&
+      savings &&
+      savings.stage !== SavingsApprovalStage.NotSent &&
+      !savingsFiguresEqual(savings, figures)
+    ) {
+      const confirmed = await modal.confirm({
+        title: 'Changing these figures will restart approval. Continue?',
+        okText: 'Continue',
+      });
+      if (!confirmed) return;
+    }
     const saved = await save
       .mutateAsync({
         id: project?.id,
         data: {
           ...rest,
+          ...figures,
           description: rest.description || null,
           client: rest.client || null,
           managerId: rest.managerId ?? null,
@@ -189,6 +229,7 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
             placeholder="Goals, scope and key deliverables"
           />
         </Form.Item>
+        {canSeeSavings && <SavingsFields />}
       </Form>
     </Drawer>
   );

@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons';
 import {
   CLOSED_PROJECT_STATUSES,
+  formatUsd,
   PRIORITY_LABELS,
   type Project,
   ProjectStatus,
@@ -40,6 +41,7 @@ import { GanttChart } from '../components/GanttChart';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { ProjectFormDrawer } from '../components/ProjectFormDrawer';
 import {
+  ApprovalStageTag,
   HEALTH_OPTIONS,
   HealthBadge,
   PRIORITY_OPTIONS,
@@ -49,14 +51,19 @@ import {
   ProjectStatusTag,
 } from '../components/tags';
 import dayjs from 'dayjs';
-import { durationDays, formatDate, relativeDays } from '../utils/format';
+import {
+  durationDays,
+  formatDate,
+  formatHours,
+  relativeDays,
+} from '../utils/format';
 import { useDebounced } from '../utils/useDebounced';
 
 const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS);
 
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const { canManage, canViewPortfolio } = useAuth();
+  const { canManage, canViewPortfolio, canSeeSavings } = useAuth();
   const [filters, setFilters] = useState<ProjectFilters>({});
   const [view, setView] = useState<'table' | 'timeline'>('table');
   const [drawer, setDrawer] = useState<{ open: boolean; project?: Project }>({
@@ -73,6 +80,38 @@ export function ProjectsPage() {
 
   const update = (patch: Partial<ProjectFilters>) =>
     setFilters((f) => ({ ...f, ...patch }));
+
+  const savingsColumns: ColumnsType<Project> = [
+    {
+      key: 'savedPerMonth',
+      title: 'Saved / month',
+      width: 160,
+      render: (_, p) => {
+        const calc = p.savings?.calc;
+        if (!calc) return '—';
+        const { savedHoursPerMonth: h, savedCostPerMonth: cost } = calc;
+        return (
+          <Space size={4} separator="·">
+            <Typography.Text type={h < 0 ? 'danger' : undefined}>
+              {formatHours(h)}
+            </Typography.Text>
+            {cost !== null && (
+              <Typography.Text type={cost < 0 ? 'danger' : undefined}>
+                {formatUsd(cost)}
+              </Typography.Text>
+            )}
+          </Space>
+        );
+      },
+    },
+    {
+      key: 'approval',
+      title: 'Approval',
+      width: 140,
+      render: (_, p) =>
+        p.savings ? <ApprovalStageTag stage={p.savings.stage} /> : '—',
+    },
+  ];
 
   const allColumns: ColumnsType<Project> = [
     {
@@ -164,6 +203,7 @@ export function ProjectsPage() {
         </Tooltip>
       ),
     },
+    ...(canSeeSavings ? savingsColumns : []),
     {
       key: 'actions',
       width: 90,
@@ -280,7 +320,7 @@ export function ProjectsPage() {
           columns={columns}
           dataSource={projects}
           loading={isLoading}
-          scroll={{ x: 1200 }}
+          scroll={{ x: canSeeSavings ? 1500 : 1200 }}
           pagination={{ pageSize: 20, hideOnSinglePage: true }}
           onRow={(p) => ({
             onClick: () => navigate(`/projects/${p.id}`),

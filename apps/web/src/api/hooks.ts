@@ -8,6 +8,8 @@ import type {
   ProjectHealth,
   ProjectInput,
   ProjectStatus,
+  SavingsApprovalEvent,
+  SavingsApprovalStage,
   Task,
   TaskInput,
   TaskStatus,
@@ -23,6 +25,9 @@ export interface ProjectFilters {
   priority?: Priority[];
   health?: ProjectHealth[];
   managerId?: number;
+  approvalStage?: SavingsApprovalStage[];
+  /** Only projects whose savings the signed-in member can approve or reject now. */
+  waitingForMe?: boolean;
 }
 
 export interface TaskFilters {
@@ -78,6 +83,15 @@ export const useTasks = (filters: TaskFilters = {}, enabled = true) =>
     enabled,
   });
 
+/** Savings approval events of a project, newest first. Pass `canSeeSavings` as `enabled`. */
+export const useSavingsHistory = (projectId: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ['savings-history', projectId],
+    queryFn: () =>
+      get<SavingsApprovalEvent[]>(`/projects/${projectId}/savings/history`),
+    enabled: enabled && Number.isFinite(projectId),
+  });
+
 /** Team list; only roles that see the whole portfolio may load it. */
 export function useMembers() {
   const { canViewPortfolio } = useAuth();
@@ -124,6 +138,29 @@ export const useDeleteProject = () =>
   useApiMutation(
     (id: number) => http.delete(`/projects/${id}`),
     'Project deleted',
+  );
+
+export const useSendSavings = () =>
+  useApiMutation(
+    (id: number) =>
+      http.post<Project>(`/projects/${id}/savings/send`).then((r) => r.data),
+    'Savings sent for approval',
+  );
+
+export const useApproveSavings = () =>
+  useApiMutation(
+    (id: number) =>
+      http.post<Project>(`/projects/${id}/savings/approve`).then((r) => r.data),
+    'Savings approved',
+  );
+
+export const useRejectSavings = () =>
+  useApiMutation(
+    ({ id, reason }: { id: number; reason: string }) =>
+      http
+        .post<Project>(`/projects/${id}/savings/reject`, { reason })
+        .then((r) => r.data),
+    'Savings rejected',
   );
 
 export const useSaveTask = () =>
