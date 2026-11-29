@@ -4,10 +4,16 @@ import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import * as mssql from 'mssql';
 import { MemberEntity } from '../members/member.entity';
 import { ProjectEntity } from '../projects/project.entity';
+import { SavingsApprovalEventEntity } from '../savings/savings-approval-event.entity';
 import { TaskEntity } from '../tasks/task.entity';
 import { migrations } from './migrations';
 
-export const entities = [MemberEntity, ProjectEntity, TaskEntity];
+export const entities = [
+  MemberEntity,
+  ProjectEntity,
+  TaskEntity,
+  SavingsApprovalEventEntity,
+];
 
 function bool(value: string | undefined, fallback: boolean): boolean {
   if (value == null || value === '') return fallback;

@@ -1,4 +1,4 @@
-import { Priority, ProjectStatus } from '@pm/shared';
+import { Priority, ProjectStatus, SavingsApprovalStage } from '@pm/shared';
 import {
   Column,
   Entity,
@@ -8,7 +8,7 @@ import {
   OneToMany,
 } from 'typeorm';
 import { BaseEntity } from '../common/base.entity';
-import { dateTransformer } from '../common/transformers';
+import { dateTransformer, decimalTransformer } from '../common/transformers';
 import { MemberEntity } from '../members/member.entity';
 import { TaskEntity } from '../tasks/task.entity';
 
@@ -58,6 +58,33 @@ export class ProjectEntity extends BaseEntity {
   @ManyToOne(() => MemberEntity, { nullable: true, onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'managerId' })
   manager!: MemberEntity | null;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  manualHoursPerMonth!: number | null;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  systemHoursPerMonth!: number | null;
+
+  @Column({ type: 'decimal', precision: 14, scale: 2, nullable: true, transformer: decimalTransformer })
+  costPerHour!: number | null;
+
+  @Column({ type: 'decimal', precision: 14, scale: 2, nullable: true, transformer: decimalTransformer })
+  systemCostPerMonth!: number | null;
+
+  @Column({
+    type: 'simple-enum',
+    length: 20,
+    enum: SavingsApprovalStage,
+    default: SavingsApprovalStage.NotSent,
+  })
+  savingsStage!: SavingsApprovalStage;
+
+  // No FK: the member who sent the savings for approval may later be deleted.
+  @Column({ type: 'int', nullable: true })
+  savingsSentById!: number | null;
+
+  @Column({ type: 'datetime2', nullable: true })
+  savingsSentAt!: Date | null;
 
   @OneToMany(() => TaskEntity, (task) => task.project)
   tasks!: TaskEntity[];
