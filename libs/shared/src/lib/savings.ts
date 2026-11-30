@@ -1,6 +1,8 @@
 import { ProjectStatus, SavingsApprovalStage } from './enums.js';
 import type {
   DashboardSavings,
+  GroupSavings,
+  NamedRef,
   Project,
   SavingsCalculation,
   SavingsFigures,
@@ -88,6 +90,46 @@ export function summarizeSavings(
     addToTotals(bucket, savings.calc);
   }
   return result;
+}
+
+/**
+ * Sums yearly cost savings per group (department or brand). A project counts in full for each
+ * group it belongs to, and in the `noneLabel` row when it has none. Only Approved (approved) and
+ * waiting (in approval) projects count; cancelled, not-sent and calc-less ones count nowhere.
+ */
+export function summarizeSavingsByGroup<P extends Pick<Project, 'status' | 'savings'>>(
+  projects: P[],
+  groupsOf: (project: P) => NamedRef[],
+  noneLabel: string,
+): GroupSavings[] {
+  const rows = new Map<number | null, GroupSavings>();
+
+  for (const project of projects) {
+    const { status, savings } = project;
+    if (status === ProjectStatus.Cancelled || !savings?.calc) continue;
+    if (savings.stage === SavingsApprovalStage.NotSent) continue;
+    const approved = savings.stage === SavingsApprovalStage.Approved;
+    const cost = savings.calc.savedCostPerYear ?? 0;
+
+    const groups = groupsOf(project);
+    const targets: NamedRef[] = groups.length > 0 ? groups : [{ id: NaN, name: noneLabel }];
+    for (const group of targets) {
+      const key = groups.length > 0 ? group.id : null;
+      let row = rows.get(key);
+      if (!row) {
+        row = { id: key, name: group.name, projects: 0, approvedPerYear: 0, inApprovalPerYear: 0 };
+        rows.set(key, row);
+      }
+      row.projects += 1;
+      if (approved) row.approvedPerYear = round2(row.approvedPerYear + cost);
+      else row.inApprovalPerYear = round2(row.inApprovalPerYear + cost);
+    }
+  }
+
+  return [...rows.values()].sort((a, b) => {
+    if ((a.id === null) !== (b.id === null)) return a.id === null ? 1 : -1;
+    return b.approvedPerYear - a.approvedPerYear || a.name.localeCompare(b.name);
+  });
 }
 
 const usdWhole = new Intl.NumberFormat('en-US', {

@@ -73,6 +73,30 @@ export interface ProjectSavingsInfo extends SavingsFigures {
   calc: SavingsCalculation | null;
 }
 
+export interface NamedRef {
+  id: number;
+  name: string;
+}
+
+export interface CatalogItem extends NamedRef {
+  projectCount: number;
+}
+
+export interface CatalogInput {
+  name: string;
+}
+
+/** One Dashboard row: savings of the projects in a department or brand. */
+export interface GroupSavings {
+  /** Null for the "No department" / "No brand" row. */
+  id: number | null;
+  name: string;
+  /** Projects counted in this row (Approved or In approval). */
+  projects: number;
+  approvedPerYear: number;
+  inApprovalPerYear: number;
+}
+
 export interface SavingsTotals {
   projects: number;
   savedHoursPerMonth: number;
