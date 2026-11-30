@@ -1,4 +1,6 @@
 import type {
+  CatalogInput,
+  CatalogItem,
   DashboardSummary,
   MemberInput,
   MemberWithWorkload,
@@ -223,3 +225,39 @@ export const useDeleteMember = () =>
     (id: number) => http.delete(`/members/${id}`),
     'Team member removed',
   );
+
+export function useDepartments() {
+  return useQuery({
+    queryKey: ['departments'],
+    queryFn: () => get<CatalogItem[]>('/departments'),
+  });
+}
+
+export function useBrands() {
+  return useQuery({
+    queryKey: ['brands'],
+    queryFn: () => get<CatalogItem[]>('/brands'),
+  });
+}
+
+const saveCatalogItem =
+  (path: string) =>
+  ({ id, ...data }: { id?: number } & CatalogInput) =>
+    (id ? http.patch(`${path}/${id}`, data) : http.post(path, data)).then(
+      (r) => r.data,
+    );
+
+export const useSaveDepartment = () =>
+  useApiMutation(saveCatalogItem('/departments'), 'Department saved');
+
+export const useSaveBrand = () =>
+  useApiMutation(saveCatalogItem('/brands'), 'Brand saved');
+
+export const useDeleteDepartment = () =>
+  useApiMutation(
+    (id: number) => http.delete(`/departments/${id}`),
+    'Department deleted',
+  );
+
+export const useDeleteBrand = () =>
+  useApiMutation((id: number) => http.delete(`/brands/${id}`), 'Brand deleted');

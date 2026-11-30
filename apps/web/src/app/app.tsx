@@ -1,4 +1,5 @@
 import {
+  ApartmentOutlined,
   AuditOutlined,
   CheckSquareOutlined,
   DashboardOutlined,
@@ -29,6 +30,7 @@ import { MemberAvatar } from '../components/MemberAvatar';
 import { RoleTag } from '../components/tags';
 import { ApprovalsPage } from '../pages/ApprovalsPage';
 import { DashboardPage } from '../pages/DashboardPage';
+import { DepartmentsBrandsPage } from '../pages/DepartmentsBrandsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ProjectDetailPage } from '../pages/ProjectDetailPage';
 import { ProjectsPage } from '../pages/ProjectsPage';
@@ -51,6 +53,15 @@ const navItems = (portfolio: boolean, manage: boolean, savings: boolean) => [
     ? [{ key: '/approvals', icon: <AuditOutlined />, label: 'Approvals' }]
     : []),
   ...(manage ? [{ key: '/team', icon: <TeamOutlined />, label: 'Team' }] : []),
+  ...(manage
+    ? [
+        {
+          key: '/departments-brands',
+          icon: <ApartmentOutlined />,
+          label: 'Departments & Brands',
+        },
+      ]
+    : []),
 ];
 
 interface Props {
@@ -173,6 +184,16 @@ export function App({ darkMode, onToggleDarkMode }: Props) {
               path="/team"
               element={
                 canManage ? <TeamPage /> : <Navigate to="/dashboard" replace />
+              }
+            />
+            <Route
+              path="/departments-brands"
+              element={
+                canManage ? (
+                  <DepartmentsBrandsPage />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
               }
             />
             <Route
