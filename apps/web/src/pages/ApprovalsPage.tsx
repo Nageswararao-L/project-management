@@ -53,6 +53,12 @@ const columns: ColumnsType<Project> = [
     ),
   },
   {
+    title: 'Department',
+    key: 'department',
+    width: 170,
+    render: (_, p) => p.department?.name ?? '—',
+  },
+  {
     title: 'Lead',
     dataIndex: 'manager',
     width: 170,

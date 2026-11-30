@@ -153,6 +153,13 @@ export function ProjectDetailPage() {
                   children: project.department?.name ?? '—',
                 },
                 {
+                  key: 'brands',
+                  label: 'Brands',
+                  children: project.brands.length
+                    ? project.brands.map((b) => <Tag key={b.id}>{b.name}</Tag>)
+                    : '—',
+                },
+                {
                   key: 'start',
                   label: 'Start date',
                   children: formatDate(project.startDate),

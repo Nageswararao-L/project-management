@@ -22,7 +22,12 @@ import {
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect } from 'react';
-import { useMembers, useSaveProject } from '../api/hooks';
+import {
+  useBrands,
+  useDepartments,
+  useMembers,
+  useSaveProject,
+} from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { DATE_FORMAT, durationDays, toApiDate } from '../utils/format';
 import { SavingsFields } from './SavingsFields';
@@ -44,6 +49,8 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
   const { modal } = App.useApp();
   const { canSeeSavings } = useAuth();
   const { data: members = [] } = useMembers();
+  const { data: departments = [] } = useDepartments();
+  const { data: brands = [] } = useBrands();
   const save = useSaveProject();
   const schedule = Form.useWatch('schedule', form);
 
@@ -54,6 +61,8 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
       const { savings } = project;
       form.setFieldsValue({
         ...project,
+        departmentId: project.department?.id,
+        brandIds: project.brands.map((b) => b.id),
         manualHoursPerMonth: savings?.manualHoursPerMonth,
         systemHoursPerMonth: savings?.systemHoursPerMonth,
         costPerHour: savings?.costPerHour,
@@ -111,6 +120,8 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
         data: {
           ...rest,
           ...figuresToSend,
+          departmentId: rest.departmentId ?? null,
+          brandIds: rest.brandIds ?? [],
           description: rest.description || null,
           managerId: rest.managerId ?? null,
           startDate: toApiDate(start),
@@ -190,6 +201,23 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
             </Form.Item>
           </Col>
         </Row>
+        <Form.Item name="departmentId" label="Department">
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Select a department"
+            options={departments.map((d) => ({ value: d.id, label: d.name }))}
+          />
+        </Form.Item>
+        <Form.Item name="brandIds" label="Brands">
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Select brands"
+            options={brands.map((b) => ({ value: b.id, label: b.name }))}
+          />
+        </Form.Item>
         <Row gutter={16}>
           <Col span={12}>
             <Form.Item name="managerId" label="Project manager">

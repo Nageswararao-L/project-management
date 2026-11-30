@@ -22,13 +22,20 @@ import {
   Select,
   Space,
   Table,
+  Tag,
   Tooltip,
   Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { type ProjectFilters, useMembers, useProjects } from '../api/hooks';
+import {
+  type ProjectFilters,
+  useBrands,
+  useDepartments,
+  useMembers,
+  useProjects,
+} from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { DeleteProjectButton } from '../components/DeleteProjectButton';
 import { GanttChart } from '../components/GanttChart';
@@ -70,6 +77,8 @@ export function ProjectsPage() {
     search: debouncedSearch,
   });
   const { data: members = [] } = useMembers();
+  const { data: departments = [] } = useDepartments();
+  const { data: brands = [] } = useBrands();
 
   const update = (patch: Partial<ProjectFilters>) =>
     setFilters((f) => ({ ...f, ...patch }));
@@ -122,6 +131,15 @@ export function ProjectsPage() {
           </Typography.Text>
         </Flex>
       ),
+    },
+    {
+      title: 'Brands',
+      key: 'brands',
+      width: 180,
+      render: (_, p) =>
+        p.brands.length
+          ? p.brands.map((b) => <Tag key={b.id}>{b.name}</Tag>)
+          : '—',
     },
     {
       title: 'Manager',
@@ -256,7 +274,7 @@ export function ProjectsPage() {
           <Input
             allowClear
             prefix={<SearchOutlined />}
-            placeholder="Search code, name or client"
+            placeholder="Search code, name, department or brand"
             style={{ width: 260 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -296,6 +314,22 @@ export function ProjectsPage() {
             options={members.map((m) => ({ value: m.id, label: m.name }))}
             onChange={(managerId?: number) => update({ managerId })}
           />
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Department"
+            style={{ minWidth: 180 }}
+            options={departments.map((d) => ({ value: d.id, label: d.name }))}
+            onChange={(departmentId?: number) => update({ departmentId })}
+          />
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Brand"
+            style={{ minWidth: 160 }}
+            options={brands.map((b) => ({ value: b.id, label: b.name }))}
+            onChange={(brandId?: number) => update({ brandId })}
+          />
         </Flex>
       </Card>
 
@@ -305,7 +339,7 @@ export function ProjectsPage() {
           columns={columns}
           dataSource={projects}
           loading={isLoading}
-          scroll={{ x: canSeeSavings ? 1500 : 1200 }}
+          scroll={{ x: canSeeSavings ? 1680 : 1380 }}
           pagination={{ pageSize: 20, hideOnSinglePage: true }}
           onRow={(p) => ({
             onClick: () => navigate(`/projects/${p.id}`),

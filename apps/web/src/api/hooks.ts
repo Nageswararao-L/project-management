@@ -27,6 +27,8 @@ export interface ProjectFilters {
   priority?: Priority[];
   health?: ProjectHealth[];
   managerId?: number;
+  departmentId?: number;
+  brandId?: number;
   approvalStage?: SavingsApprovalStage[];
   /** Only projects whose savings the signed-in member can approve or reject now. */
   waitingForMe?: boolean;
