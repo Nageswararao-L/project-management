@@ -112,6 +112,10 @@ export interface DashboardSavings {
   /** Any WAITING_* stage. */
   waiting: SavingsTotals;
   notSent: SavingsTotals;
+  /** One row per department; projects without one are grouped last. */
+  byDepartment: GroupSavings[];
+  /** One row per brand; a project with several brands counts in full under each. */
+  byBrand: GroupSavings[];
   /** Filled by the API. */
   waitingForMe: number;
 }

@@ -14,7 +14,7 @@ break them into tasks, track status and progress, and see which projects are at 
 
 - **Dashboard** – project/task counts, overdue tasks, upcoming deadlines (next 14 days),
   projects needing attention and team workload.
-- **Projects** – name, client, manager, start & end date, status and priority. Each new
+- **Projects** – name, department, brands, manager, start & end date, status and priority. Each new
   project gets a code from the system, `PRJ-<year>-<number>` (e.g. `PRJ-2026-001`).
   Filter by status, priority, schedule health and manager; switch between a list and a
   portfolio **timeline (Gantt)** view.
@@ -25,6 +25,9 @@ break them into tasks, track status and progress, and see which projects are at 
 - **Team** – team members with open/overdue task counts and managed projects.
 - **Project savings** – hours and USD a project saves per month and per year, signed off
   by the Manager, the Finance Manager and the CEO (see [Savings and approval](#savings-and-approval)).
+- **Departments and brands** – every project can belong to one department and to any
+  number of brands. Admins and Managers keep both lists up to date; the Dashboard's
+  savings card shows the approved and in-approval yearly savings per department and per brand.
 - Light and dark theme.
 
 ### Business rules
@@ -51,6 +54,10 @@ break them into tasks, track status and progress, and see which projects are at 
 | Cancelled projects are left out of the savings totals                                                                                                                                 | API               |
 | New projects get the code `PRJ-<year>-<number>` (number restarts at 001 each year); it can't be typed or changed                                                                      | API               |
 | A project number is never reused, even after the project is deleted                                                                                                                   | API               |
+| A project has at most one department and any number of brands, chosen from the managed lists (there is no free-text client)                                                           | API + UI          |
+| Department and brand names are unique, ignoring upper/lower case                                                                                                                     | API               |
+| A department or brand can be deleted only while no project uses it                                                                                                                    | API + UI          |
+| In the savings totals per brand a project counts in full under each of its brands (so brand rows add up to more than the portfolio); projects without one appear under _No department_ / _No brand_ | API               |
 
 ## Roles and permissions
 
@@ -264,7 +271,7 @@ that Admin then adds the team under **Team** and sets each person's password and
 | `npm run build`                             | Production build of all projects (`apps/*/dist`)             |
 | `npm run typecheck`                         | Type-check all projects                                      |
 | `npm test`                                  | Unit tests of `libs/shared` (Vitest)                         |
-| `bash scripts/smoke-savings.sh`             | End-to-end check of savings, approvals and project codes     |
+| `bash scripts/smoke-savings.sh`             | End-to-end check of savings, approvals, codes, departments    |
 | `npm run db:up` / `npm run db:down`         | Start/stop only the SQL Server container (for `npm run dev`) |
 | `npm run docker:up` / `npm run docker:down` | Build and run / stop the whole app in Docker                 |
 | `npm run docker:logs`                       | Follow the API logs                                          |
@@ -294,6 +301,9 @@ user's own data.
 | POST                        | `/api/projects/:id/savings/approve`                                                       | Approve the current step (the role for that step)                      |
 | POST                        | `/api/projects/:id/savings/reject`                                                        | Reject with `{ "reason": "…" }`; back to _Not sent_                    |
 | GET                         | `/api/projects/:id/savings/history`                                                       | Approval history, newest first                                         |
+| GET                         | `/api/projects?departmentId=&brandId=`                                                    | Filter by department / brand (a project lists all its brands)          |
+| GET                         | `/api/departments`, `/api/brands`                                                         | The lists with how many projects use each (any signed-in user)         |
+| POST / PATCH / DELETE       | `/api/departments/:id`, `/api/brands/:id`                                                 | Add / rename / delete; delete refused while used (_manager_)           |
 | GET                         | `/api/health`                                                                             | API + database health check                                            |
 
 Multi-value filters accept comma-separated values, e.g. `?status=IN_PROGRESS,ON_HOLD`.
@@ -304,6 +314,14 @@ acted first, the request gets 409 and nothing changes.
 
 Projects are created without a `code`: the API generates it (`PRJ-<year>-<number>`), and a
 `code` sent to POST `/api/projects` or PATCH `/api/projects/:id` is refused with 400.
+
+Projects take `departmentId` (or `null`) and `brandIds` (the project's whole set of brands) and
+return `department` and `brands`. Projects searched with `?search=` also match department and
+brand names. The old free-text `client` field is gone; sending it is refused with 400.
+
+The demo data has the departments Merchandising, Sales, Production, IT and Finance and the
+brands Adidas, Target, Under Armour and Nike (e.g. ERP-03 is Finance with Adidas, Target and
+Under Armour).
 
 ### End-to-end check
 

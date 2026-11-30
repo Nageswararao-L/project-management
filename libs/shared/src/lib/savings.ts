@@ -68,7 +68,7 @@ function addToTotals(totals: SavingsTotals, calc: SavingsCalculation): void {
 /** Sums savings per approval bucket. Cancelled projects and projects without a calculation count nowhere. */
 export function summarizeSavings(
   projects: Pick<Project, 'status' | 'savings'>[],
-): Omit<DashboardSavings, 'waitingForMe'> {
+): Omit<DashboardSavings, 'waitingForMe' | 'byDepartment' | 'byBrand'> {
   const result = {
     approvedAchieved: emptyTotals(),
     approvedExpected: emptyTotals(),

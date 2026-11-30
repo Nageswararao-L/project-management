@@ -278,4 +278,72 @@ case "$CODES" in
 esac
 pass "9. Codes $(prj 2)/$(prj 3) generated, code refused (400), $(prj 3) not reused ($(prj 4)), parallel creates got$CODES"
 
+# 10. Departments and brands (own names, so the demo data doesn't matter) -----------------------
+call GET /departments "$PRIYA"
+expect_status 200 "10. Priya GET /departments"
+call GET /brands "$PRIYA"
+expect_status 200 "10. Priya GET /brands"
+call POST /departments "$PRIYA" '{"name":"Nope"}'
+expect_status 403 "10. Priya POST /departments"
+call GET /projects "$PRIYA"
+expect_status 200 "10. Priya GET /projects"
+[ "$(js 'b.length > 0 && b.every((p) => "department" in p && !("savings" in p))')" = true ] \
+  || fail "10. Priya's projects should each have a department key and no savings"
+
+call POST /departments "$AARAV" '{"name":"QA Dept"}'
+expect_status 201 "10. create department QA Dept"
+QA="$(js 'b.id')"
+call POST /departments "$AARAV" '{"name":"qa dept"}'
+expect_status 400 "10. create department 'qa dept' (duplicate)"
+expect_message 'A department named "qa dept" already exists.' "10. duplicate department"
+call POST /brands "$AARAV" '{"name":"Brand A"}'
+expect_status 201 "10. create brand A"
+BRAND_A="$(js 'b.id')"
+call POST /brands "$AARAV" '{"name":"Brand B"}'
+expect_status 201 "10. create brand B"
+BRAND_B="$(js 'b.id')"
+
+call POST /projects "$AARAV" "{\"name\":\"Smoke DB\",\"status\":\"PLANNING\",\"priority\":\"MEDIUM\",\"startDate\":\"2026-01-05\",\"endDate\":\"2026-03-31\",\"departmentId\":$QA,\"brandIds\":[$BRAND_A,$BRAND_B]}"
+expect_status 201 "10. create project Smoke DB"
+SMOKE_DB="$(js 'b.id')"
+[ "$(js 'JSON.stringify(b.brands.map((x) => x.name))')" = '["Brand A","Brand B"]' ] \
+  || fail "10. Smoke DB brands should be Brand A and Brand B"
+
+call GET "/projects?brandId=$BRAND_A" "$AARAV"
+expect_status 200 "10. filter by brand A"
+[ "$(js "JSON.stringify((b.find((p) => p.name === 'Smoke DB') || {brands: []}).brands.map((x) => x.name))")" = '["Brand A","Brand B"]' ] \
+  || fail "10. ?brandId should list Smoke DB with both of its brands"
+call GET "/projects?departmentId=$QA" "$AARAV"
+expect_status 200 "10. filter by department"
+[ "$(js "b.some((p) => p.name === 'Smoke DB')")" = true ] || fail "10. ?departmentId should list Smoke DB"
+call GET "/projects?search=Brand%20B" "$AARAV"
+expect_status 200 "10. search by brand name"
+[ "$(js "b.some((p) => p.name === 'Smoke DB')")" = true ] || fail "10. ?search=Brand B should list Smoke DB"
+
+call DELETE "/brands/$BRAND_A" "$AARAV"
+expect_status 400 "10. delete brand A while in use"
+expect_message "This brand is used by 1 project(s). Remove it from those projects first." "10. brand in use"
+call DELETE "/projects/$SMOKE_DB" "$AARAV"
+expect_status 204 "10. delete Smoke DB"
+call DELETE "/brands/$BRAND_A" "$AARAV"
+expect_status 204 "10. delete brand A after its project is gone"
+call DELETE "/brands/$BRAND_B" "$AARAV"
+expect_status 204 "10. delete brand B"
+call DELETE "/departments/$QA" "$AARAV"
+expect_status 204 "10. delete department QA Dept"
+
+call POST /projects "$AARAV" '{"name":"Smoke client","client":"x","status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
+expect_status 400 "10. POST a project with a client"
+call POST /projects "$AARAV" '{"name":"Smoke brand","brandIds":[999999],"status":"PLANNING","priority":"MEDIUM","startDate":"2026-01-05","endDate":"2026-03-31"}'
+expect_status 400 "10. POST a project with an unknown brand"
+expect_message "Brand #999999 does not exist." "10. unknown brand"
+
+call GET /dashboard "$AARAV"
+expect_status 200 "10. dashboard as Aarav"
+[ "$(js "['Adidas', 'Target', 'Under Armour'].every((n) => b.savings.byBrand.some((r) => r.name === n))")" = true ] \
+  || fail "10. savings.byBrand should have Adidas, Target and Under Armour rows"
+[ "$(js "b.savings.byDepartment.some((r) => r.name === 'Finance')")" = true ] \
+  || fail "10. savings.byDepartment should have a Finance row"
+pass "10. Departments and brands: lists, duplicates, filters, delete rule, bad input, dashboard totals"
+
 echo "All savings checks passed"

@@ -9,6 +9,7 @@ import {
   ProjectHealth,
   ProjectStatus,
   summarizeSavings,
+  summarizeSavingsByGroup,
   TaskStatus,
   toIsoDate,
   UpcomingDeadline,
@@ -150,6 +151,16 @@ export class DashboardService {
     if (canSeeSavings(viewer.role)) {
       summary.savings = {
         ...summarizeSavings(projects),
+        byDepartment: summarizeSavingsByGroup(
+          projects,
+          (p) => (p.department ? [p.department] : []),
+          'No department',
+        ),
+        byBrand: summarizeSavingsByGroup(
+          projects,
+          (p) => p.brands,
+          'No brand',
+        ),
         waitingForMe: projects.filter((p) => isWaitingFor(viewer, p)).length,
       };
     }
