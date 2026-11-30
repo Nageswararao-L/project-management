@@ -54,6 +54,13 @@ describe('summarizeSavingsByGroup', () => {
     }
   });
 
+  it('counts a project once per distinct group', () => {
+    const rows = run([project(SavingsApprovalStage.Approved, 12000, [adidas, adidas])]);
+    expect(rows).toEqual([
+      { id: 1, name: 'Adidas', projects: 1, approvedPerYear: 12000, inApprovalPerYear: 0 },
+    ]);
+  });
+
   it('adds waiting projects to inApprovalPerYear', () => {
     const rows = run([
       project(SavingsApprovalStage.Approved, 12000, [adidas]),

@@ -111,13 +111,15 @@ export function summarizeSavingsByGroup<P extends Pick<Project, 'status' | 'savi
     const approved = savings.stage === SavingsApprovalStage.Approved;
     const cost = savings.calc.savedCostPerYear ?? 0;
 
-    const groups = groupsOf(project);
-    const targets: NamedRef[] = groups.length > 0 ? groups : [{ id: NaN, name: noneLabel }];
-    for (const group of targets) {
-      const key = groups.length > 0 ? group.id : null;
+    const distinct = [...new Map(groupsOf(project).map((g) => [g.id, g])).values()];
+    const targets: { key: number | null; name: string }[] =
+      distinct.length > 0
+        ? distinct.map((g) => ({ key: g.id, name: g.name }))
+        : [{ key: null, name: noneLabel }];
+    for (const { key, name } of targets) {
       let row = rows.get(key);
       if (!row) {
-        row = { id: key, name: group.name, projects: 0, approvedPerYear: 0, inApprovalPerYear: 0 };
+        row = { id: key, name, projects: 0, approvedPerYear: 0, inApprovalPerYear: 0 };
         rows.set(key, row);
       }
       row.projects += 1;
