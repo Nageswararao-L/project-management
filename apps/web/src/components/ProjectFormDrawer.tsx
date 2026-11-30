@@ -112,7 +112,6 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
           ...rest,
           ...figuresToSend,
           description: rest.description || null,
-          client: rest.client || null,
           managerId: rest.managerId ?? null,
           startDate: toApiDate(start),
           endDate: toApiDate(end),
@@ -200,11 +199,6 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
                 placeholder="Select a manager"
                 options={members.map((m) => ({ value: m.id, label: m.name }))}
               />
-            </Form.Item>
-          </Col>
-          <Col span={12}>
-            <Form.Item name="client" label="Client">
-              <Input placeholder="Acme Corp" maxLength={150} />
             </Form.Item>
           </Col>
         </Row>

@@ -28,6 +28,8 @@ import {
   whyCannotDeleteProject,
 } from '@pm/shared';
 import { Brackets, DataSource, EntityManager, In, Repository } from 'typeorm';
+import { BrandEntity } from '../catalog/brand.entity';
+import { DepartmentEntity } from '../catalog/department.entity';
 import { assertDateRange } from '../common/validation';
 import { MemberEntity } from '../members/member.entity';
 import { toMemberJson } from '../members/members.service';
@@ -138,6 +140,8 @@ export class ProjectsService {
     const qb = this.projects
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.manager', 'manager')
+      .leftJoinAndSelect('p.department', 'department')
+      .leftJoinAndSelect('p.brands', 'brand')
       .orderBy('p.endDate', 'ASC')
       .addOrderBy('p.name', 'ASC');
 
@@ -148,15 +152,31 @@ export class ProjectsService {
       );
     }
 
+    // Brand conditions use EXISTS, not the joined `brand` rows, so a matching
+    // project still comes back with all of its brands.
     if (query.search?.trim()) {
       qb.andWhere(
         new Brackets((w) =>
           w
             .where('p.code LIKE :search')
             .orWhere('p.name LIKE :search')
-            .orWhere('p.client LIKE :search'),
+            .orWhere('department.name LIKE :search')
+            .orWhere(
+              'EXISTS (SELECT 1 FROM project_brands sb JOIN brands sbn ON sbn.id = sb.brandId WHERE sb.projectId = p.id AND sbn.name LIKE :search)',
+            ),
         ),
         { search: `%${escapeLike(query.search.trim())}%` },
+      );
+    }
+    if (query.departmentId) {
+      qb.andWhere('p.departmentId = :departmentId', {
+        departmentId: query.departmentId,
+      });
+    }
+    if (query.brandId) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM project_brands fb WHERE fb.projectId = p.id AND fb.brandId = :brandId)',
+        { brandId: query.brandId },
       );
     }
     if (query.status?.length) {
@@ -212,7 +232,7 @@ export class ProjectsService {
   async getEntity(id: number): Promise<ProjectEntity> {
     const project = await this.projects.findOne({
       where: { id },
-      relations: { manager: true },
+      relations: { manager: true, department: true, brands: true },
     });
     if (!project) throw new NotFoundException(`Project #${id} not found`);
     return project;
@@ -235,19 +255,23 @@ export class ProjectsService {
   async create(dto: CreateProjectDto): Promise<Project> {
     assertDateRange(dto.startDate, dto.endDate, 'Start date', 'End date');
     await this.assertManager(dto.managerId);
+    const { brandIds, ...fields } = dto;
     // The code is taken in the same transaction as the insert: the counter row
     // stays locked until commit, and a failed insert doesn't use up a number.
     const id = await this.dataSource.transaction(async (em) => {
+      await this.assertDepartment(em, fields.departmentId);
+      const brands = await this.existingBrands(em, brandIds ?? []);
       const code = await this.nextProjectCode(em, new Date().getFullYear());
       const saved = await em.save(
         em.create(ProjectEntity, {
-          ...dto,
+          ...fields,
           code,
-          description: dto.description || null,
-          client: dto.client || null,
-          managerId: dto.managerId ?? null,
+          description: fields.description || null,
+          departmentId: fields.departmentId ?? null,
+          managerId: fields.managerId ?? null,
         }),
       );
+      await this.replaceBrands(em, saved.id, brands);
       return saved.id;
     });
     return this.findOne(id);
@@ -316,6 +340,13 @@ export class ProjectsService {
       if (dto.managerId !== undefined) {
         await this.assertManager(dto.managerId, em);
       }
+      await this.assertDepartment(em, dto.departmentId);
+      const { brandIds, ...fields } = dto;
+      // null (let through for PATCH by PartialType) clears the brands.
+      const brands =
+        brandIds === undefined
+          ? undefined
+          : await this.existingBrands(em, brandIds ?? []);
       if (startDate !== project.startDate || endDate !== project.endDate) {
         const outside = await em
           .createQueryBuilder(TaskEntity, 't')
@@ -343,7 +374,8 @@ export class ProjectsService {
 
       // Only the fields in the DTO are written; the stage columns change only
       // through changeSavingsStage.
-      await em.save(ProjectEntity, { id, ...dto });
+      await em.save(ProjectEntity, { id, ...fields });
+      if (brands) await this.replaceBrands(em, id, brands);
       if (restart) {
         await this.changeSavingsStage(em, project, actor, {
           to: SavingsApprovalStage.NotSent,
@@ -477,7 +509,12 @@ export class ProjectsService {
       code: p.code,
       name: p.name,
       description: p.description,
-      client: p.client,
+      department: p.department
+        ? { id: p.department.id, name: p.department.name }
+        : null,
+      brands: (p.brands ?? [])
+        .map((b) => ({ id: b.id, name: b.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       status: p.status,
       priority: p.priority,
       startDate: p.startDate,
@@ -505,6 +542,67 @@ export class ProjectsService {
     ) {
       throw new BadRequestException(`Team member #${managerId} does not exist`);
     }
+  }
+
+  // The department and brand checks read their rows with HOLDLOCK
+  // (pessimistic_read), so the rows cannot be deleted before `em`'s
+  // transaction saves the project that refers to them.
+
+  private async assertDepartment(
+    em: EntityManager,
+    departmentId?: number | null,
+  ) {
+    if (departmentId == null) return;
+    const department = await em.findOne(DepartmentEntity, {
+      where: { id: departmentId },
+      lock: { mode: 'pessimistic_read' },
+    });
+    if (!department) {
+      throw new BadRequestException(
+        `Department #${departmentId} does not exist.`,
+      );
+    }
+  }
+
+  /** `brandIds` without duplicates, after checking that each brand exists. */
+  private async existingBrands(
+    em: EntityManager,
+    brandIds: number[],
+  ): Promise<number[]> {
+    const ids = [...new Set(brandIds)];
+    if (!ids.length) return ids;
+    const found = await em.find(BrandEntity, {
+      select: { id: true },
+      where: { id: In(ids) },
+      lock: { mode: 'pessimistic_read' },
+    });
+    const known = new Set(found.map((b) => b.id));
+    const missing = ids.find((id) => !known.has(id));
+    if (missing !== undefined) {
+      throw new BadRequestException(`Brand #${missing} does not exist.`);
+    }
+    return ids;
+  }
+
+  /**
+   * Makes `brandIds` the project's whole set of brands, inside `em`'s
+   * transaction; only the links that change are written.
+   */
+  private async replaceBrands(
+    em: EntityManager,
+    projectId: number,
+    brandIds: number[],
+  ) {
+    const relation = em
+      .createQueryBuilder()
+      .relation(ProjectEntity, 'brands')
+      .of(projectId);
+    const current = (await relation.loadMany<BrandEntity>()).map((b) => b.id);
+    const removed = current.filter((id) => !brandIds.includes(id));
+    const added = brandIds.filter((id) => !current.includes(id));
+    // Never with an empty list: TypeORM refuses a junction DELETE without ids.
+    if (removed.length) await relation.remove(removed);
+    if (added.length) await relation.add(added);
   }
 }
 

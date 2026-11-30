@@ -4,9 +4,13 @@ import {
   Entity,
   Index,
   JoinColumn,
+  JoinTable,
+  ManyToMany,
   ManyToOne,
   OneToMany,
 } from 'typeorm';
+import { BrandEntity } from '../catalog/brand.entity';
+import { DepartmentEntity } from '../catalog/department.entity';
 import { BaseEntity } from '../common/base.entity';
 import { dateTransformer, decimalTransformer } from '../common/transformers';
 import { MemberEntity } from '../members/member.entity';
@@ -24,8 +28,25 @@ export class ProjectEntity extends BaseEntity {
   @Column({ type: 'nvarchar', length: 'MAX', nullable: true })
   description!: string | null;
 
-  @Column({ type: 'nvarchar', length: 150, nullable: true })
-  client!: string | null;
+  @Index()
+  @Column({ type: 'int', nullable: true })
+  departmentId!: number | null;
+
+  // NO ACTION: a department in use cannot be deleted (DepartmentsService
+  // refuses with a message first).
+  @ManyToOne(() => DepartmentEntity, { nullable: true, onDelete: 'NO ACTION' })
+  @JoinColumn({ name: 'departmentId' })
+  department!: DepartmentEntity | null;
+
+  // The migration makes links go with their project (CASCADE) but not with a
+  // brand: a brand in use cannot be deleted. ProjectsService replaces the set.
+  @ManyToMany(() => BrandEntity)
+  @JoinTable({
+    name: 'project_brands',
+    joinColumn: { name: 'projectId', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'brandId', referencedColumnName: 'id' },
+  })
+  brands!: BrandEntity[];
 
   @Index()
   @Column({

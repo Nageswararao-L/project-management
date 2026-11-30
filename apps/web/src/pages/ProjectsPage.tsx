@@ -118,7 +118,7 @@ export function ProjectsPage() {
           <Typography.Text strong>{name}</Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {p.code}
-            {p.client && ` · ${p.client}`}
+            {p.department && ` · ${p.department.name}`}
           </Typography.Text>
         </Flex>
       ),

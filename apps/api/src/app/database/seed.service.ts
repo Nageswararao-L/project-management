@@ -11,6 +11,8 @@ import {
 } from '@pm/shared';
 import { hashPassword } from '../auth/password';
 import { DataSource } from 'typeorm';
+import { BrandEntity } from '../catalog/brand.entity';
+import { DepartmentEntity } from '../catalog/department.entity';
 import { MemberEntity } from '../members/member.entity';
 import { ProjectEntity } from '../projects/project.entity';
 import { SavingsApprovalEventEntity } from '../savings/savings-approval-event.entity';
@@ -99,6 +101,15 @@ const SEED_SAVINGS: Record<string, SeedSavings> = {
     events: [[Sent, null, AARAV]],
   },
 };
+
+const SEED_DEPARTMENTS = [
+  'Merchandising',
+  'Sales',
+  'Production',
+  'IT',
+  'Finance',
+];
+const SEED_BRANDS = ['Adidas', 'Target', 'Under Armour', 'Nike'];
 
 /** Password of every demo account (see README). */
 export const DEMO_PASSWORD = 'Password@123';
@@ -214,8 +225,17 @@ export class SeedService implements OnApplicationBootstrap {
         ),
       );
 
+      const departments = await em.save(
+        SEED_DEPARTMENTS.map((name) => em.create(DepartmentEntity, { name })),
+      );
+      const brands = await em.save(
+        SEED_BRANDS.map((name) => em.create(BrandEntity, { name })),
+      );
+
       const projects: Array<{
         project: Partial<ProjectEntity>;
+        department: string;
+        brands: string[];
         start: number;
         end: number;
         tasks: SeedTask[];
@@ -224,12 +244,13 @@ export class SeedService implements OnApplicationBootstrap {
           project: {
             code: 'CRM-01',
             name: 'Customer Portal Revamp',
-            client: 'Acme Corp',
             description:
               'Redesign the self-service customer portal with a new UI and faster APIs.',
             status: ProjectStatus.InProgress,
             priority: High,
           },
+          department: 'Sales',
+          brands: ['Adidas', 'Nike'],
           start: -40,
           end: 50,
           tasks: [
@@ -246,12 +267,13 @@ export class SeedService implements OnApplicationBootstrap {
           project: {
             code: 'MOB-02',
             name: 'Mobile App v2',
-            client: 'Internal',
             description:
               'Second major release of the field-service mobile app (offline mode, push notifications).',
             status: ProjectStatus.InProgress,
             priority: Critical,
           },
+          department: 'IT',
+          brands: ['Under Armour'],
           start: -60,
           end: 12,
           tasks: [
@@ -266,12 +288,13 @@ export class SeedService implements OnApplicationBootstrap {
           project: {
             code: 'ERP-03',
             name: 'ERP Data Migration',
-            client: 'Globex Ltd',
             description:
               'Migrate legacy ERP data to the new SQL Server 2022 platform.',
             status: ProjectStatus.Planning,
             priority: Medium,
           },
+          department: 'Finance',
+          brands: ['Adidas', 'Target', 'Under Armour'],
           start: 5,
           end: 95,
           tasks: [
@@ -285,11 +308,12 @@ export class SeedService implements OnApplicationBootstrap {
           project: {
             code: 'WEB-04',
             name: 'Marketing Website',
-            client: 'Initech',
             description: 'New marketing website with CMS.',
             status: ProjectStatus.Completed,
             priority: Low,
           },
+          department: 'Sales',
+          brands: ['Target'],
           start: -120,
           end: -20,
           tasks: [
@@ -302,12 +326,13 @@ export class SeedService implements OnApplicationBootstrap {
           project: {
             code: 'SEC-05',
             name: 'Security Audit',
-            client: 'Internal',
             description:
               'Annual security review and penetration test remediation.',
             status: ProjectStatus.OnHold,
             priority: High,
           },
+          department: 'IT',
+          brands: [],
           start: -30,
           end: 30,
           tasks: [
@@ -326,6 +351,8 @@ export class SeedService implements OnApplicationBootstrap {
         const project = await em.save(
           em.create(ProjectEntity, {
             ...p.project,
+            departmentId: departments.find((d) => d.name === p.department)?.id,
+            brands: brands.filter((b) => p.brands.includes(b.name)),
             startDate: day(p.start),
             endDate: day(p.end),
             managerId: members[index % 2 === 0 ? AARAV : ANITA].id,

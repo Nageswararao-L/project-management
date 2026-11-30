@@ -8,6 +8,7 @@ import {
 } from '@pm/shared';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
@@ -44,12 +45,23 @@ export class CreateProjectDto implements ProjectInput {
   @IsString()
   description?: string | null;
 
-  @ApiPropertyOptional({ example: 'Acme Corp' })
-  @Trim()
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'The department the project is done for; null clears it',
+  })
   @IsOptional()
-  @IsString()
-  @MaxLength(150)
-  client?: string | null;
+  @IsInt()
+  departmentId?: number | null;
+
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'The brands the project serves. Replaces the whole set; duplicates are ignored.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  brandIds?: number[];
 
   @ApiProperty({ enum: ProjectStatus })
   @IsEnum(ProjectStatus)
@@ -124,7 +136,9 @@ export class CreateProjectDto implements ProjectInput {
 export class UpdateProjectDto extends PartialType(CreateProjectDto) {}
 
 export class ProjectQueryDto {
-  @ApiPropertyOptional({ description: 'Search code, name or client' })
+  @ApiPropertyOptional({
+    description: 'Search code, name, department or brand',
+  })
   @IsOptional()
   @IsString()
   search?: string;
@@ -152,6 +166,20 @@ export class ProjectQueryDto {
   @Type(() => Number)
   @IsInt()
   managerId?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  departmentId?: number;
+
+  @ApiPropertyOptional({
+    description: 'Projects that serve this brand (all their brands are listed)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  brandId?: number;
 
   @ApiPropertyOptional({
     enum: SavingsApprovalStage,

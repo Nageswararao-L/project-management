@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
+import { CatalogModule } from './catalog/catalog.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { typeOrmOptions } from './database/database.config';
 import { SeedService } from './database/seed.service';
@@ -26,6 +27,7 @@ import { TasksModule } from './tasks/tasks.module';
     }),
     AuthModule,
     MembersModule,
+    CatalogModule,
     ProjectsModule,
     TasksModule,
     SavingsModule,

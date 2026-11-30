@@ -148,9 +148,9 @@ export function ProjectDetailPage() {
                   children: <MemberAvatar member={project.manager} />,
                 },
                 {
-                  key: 'client',
-                  label: 'Client',
-                  children: project.client ?? '—',
+                  key: 'department',
+                  label: 'Department',
+                  children: project.department?.name ?? '—',
                 },
                 {
                   key: 'start',

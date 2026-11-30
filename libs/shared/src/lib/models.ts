@@ -133,7 +133,9 @@ export interface Project extends ProjectStats {
   code: string;
   name: string;
   description: string | null;
-  client: string | null;
+  department: NamedRef | null;
+  /** Sorted by name. */
+  brands: NamedRef[];
   status: ProjectStatus;
   priority: Priority;
   startDate: IsoDate;
@@ -200,7 +202,9 @@ export interface DashboardSummary {
 export interface ProjectInput extends Partial<SavingsFigures> {
   name: string;
   description?: string | null;
-  client?: string | null;
+  departmentId?: number | null;
+  /** Replaces the project's whole set of brands; duplicates are ignored. */
+  brandIds?: number[];
   status: ProjectStatus;
   priority: Priority;
   startDate: IsoDate;
