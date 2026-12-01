@@ -1,10 +1,15 @@
 import {
+  changedSavingsFigures,
   Priority,
   type Project,
   type ProjectInput,
   ProjectStatus,
+  SavingsApprovalStage,
+  type SavingsFigures,
+  savingsFiguresEqual,
 } from '@pm/shared';
 import {
+  App,
   Button,
   Col,
   DatePicker,
@@ -17,8 +22,15 @@ import {
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect } from 'react';
-import { useMembers, useSaveProject } from '../api/hooks';
+import {
+  useBrands,
+  useDepartments,
+  useMembers,
+  useSaveProject,
+} from '../api/hooks';
+import { useAuth } from '../auth/AuthContext';
 import { DATE_FORMAT, durationDays, toApiDate } from '../utils/format';
+import { SavingsFields } from './SavingsFields';
 import { PRIORITY_OPTIONS, PROJECT_STATUS_OPTIONS } from './tags';
 
 interface FormValues extends Omit<ProjectInput, 'startDate' | 'endDate'> {
@@ -34,7 +46,11 @@ interface Props {
 
 export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
   const [form] = Form.useForm<FormValues>();
+  const { modal } = App.useApp();
+  const { canSeeSavings } = useAuth();
   const { data: members = [] } = useMembers();
+  const { data: departments = [] } = useDepartments();
+  const { data: brands = [] } = useBrands();
   const save = useSaveProject();
   const schedule = Form.useWatch('schedule', form);
 
@@ -42,8 +58,15 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
     if (!open) return;
     form.resetFields();
     if (project) {
+      const { savings } = project;
       form.setFieldsValue({
         ...project,
+        departmentId: project.department?.id,
+        brandIds: project.brands.map((b) => b.id),
+        manualHoursPerMonth: savings?.manualHoursPerMonth,
+        systemHoursPerMonth: savings?.systemHoursPerMonth,
+        costPerHour: savings?.costPerHour,
+        systemCostPerMonth: savings?.systemCostPerMonth,
         schedule: [dayjs(project.startDate), dayjs(project.endDate)],
       });
     } else {
@@ -59,15 +82,47 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
     if (!values) return;
     const {
       schedule: [start, end],
+      manualHoursPerMonth,
+      systemHoursPerMonth,
+      costPerHour,
+      systemCostPerMonth,
       ...rest
     } = values;
+    // The savings fields are only in the form for roles that see savings.
+    const figures: SavingsFigures | null = canSeeSavings
+      ? {
+          manualHoursPerMonth: manualHoursPerMonth ?? null,
+          systemHoursPerMonth: systemHoursPerMonth ?? null,
+          costPerHour: costPerHour ?? null,
+          systemCostPerMonth: systemCostPerMonth ?? null,
+        }
+      : null;
+    const savings = project?.savings;
+    if (
+      figures &&
+      savings &&
+      savings.stage !== SavingsApprovalStage.NotSent &&
+      !savingsFiguresEqual(savings, figures)
+    ) {
+      const confirmed = await modal.confirm({
+        title: 'Changing these figures will restart approval. Continue?',
+        okText: 'Continue',
+      });
+      if (!confirmed) return;
+    }
+    // An edit sends only the figures that changed, so it never overwrites
+    // figures someone else changed meanwhile with the ones loaded here.
+    const figuresToSend =
+      figures && savings ? changedSavingsFigures(savings, figures) : figures;
     const saved = await save
       .mutateAsync({
         id: project?.id,
         data: {
           ...rest,
+          ...figuresToSend,
+          departmentId: rest.departmentId ?? null,
+          brandIds: rest.brandIds ?? [],
           description: rest.description || null,
-          client: rest.client || null,
           managerId: rest.managerId ?? null,
           startDate: toApiDate(start),
           endDate: toApiDate(end),
@@ -96,39 +151,19 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
       }
     >
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Row gutter={16}>
-          <Col span={8}>
-            <Form.Item
-              name="code"
-              label="Code"
-              rules={[
-                { required: true, message: 'Enter a project code' },
-                {
-                  pattern: /^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$/,
-                  message: '2-20 letters, numbers, - or _',
-                },
-              ]}
-              normalize={(v?: string) => v?.toUpperCase()}
-            >
-              <Input placeholder="CRM-01" maxLength={20} />
-            </Form.Item>
-          </Col>
-          <Col span={16}>
-            <Form.Item
-              name="name"
-              label="Project name"
-              rules={[
-                {
-                  required: true,
-                  whitespace: true,
-                  message: 'Enter a project name',
-                },
-              ]}
-            >
-              <Input placeholder="Customer Portal Revamp" maxLength={150} />
-            </Form.Item>
-          </Col>
-        </Row>
+        <Form.Item
+          name="name"
+          label="Project name"
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              message: 'Enter a project name',
+            },
+          ]}
+        >
+          <Input placeholder="Customer Portal Revamp" maxLength={150} />
+        </Form.Item>
         <Form.Item
           name="schedule"
           label="Schedule (start – end date)"
@@ -166,6 +201,23 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
             </Form.Item>
           </Col>
         </Row>
+        <Form.Item name="departmentId" label="Department">
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Select a department"
+            options={departments.map((d) => ({ value: d.id, label: d.name }))}
+          />
+        </Form.Item>
+        <Form.Item name="brandIds" label="Brands">
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Select brands"
+            options={brands.map((b) => ({ value: b.id, label: b.name }))}
+          />
+        </Form.Item>
         <Row gutter={16}>
           <Col span={12}>
             <Form.Item name="managerId" label="Project manager">
@@ -177,11 +229,6 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
               />
             </Form.Item>
           </Col>
-          <Col span={12}>
-            <Form.Item name="client" label="Client">
-              <Input placeholder="Acme Corp" maxLength={150} />
-            </Form.Item>
-          </Col>
         </Row>
         <Form.Item name="description" label="Description">
           <Input.TextArea
@@ -189,6 +236,7 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
             placeholder="Goals, scope and key deliverables"
           />
         </Form.Item>
+        {canSeeSavings && <SavingsFields />}
       </Form>
     </Drawer>
   );

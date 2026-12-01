@@ -31,7 +31,7 @@ import { PRIORITY_OPTIONS, TASK_STATUS_OPTIONS } from '../components/tags';
 import { useDebounced } from '../utils/useDebounced';
 
 export function TasksPage() {
-  const { isManager } = useAuth();
+  const { canManage, canViewPortfolio } = useAuth();
   const [filters, setFilters] = useState<TaskFilters>({});
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounced(search);
@@ -56,7 +56,7 @@ export function TasksPage() {
     <Flex vertical gap={16}>
       <Flex justify="space-between" align="center" wrap gap={8}>
         <Typography.Title level={3} style={{ margin: 0 }}>
-          {isManager ? 'Tasks' : 'My tasks'}
+          {canViewPortfolio ? 'Tasks' : 'My tasks'}
         </Typography.Title>
         <Space wrap>
           <Segmented
@@ -67,7 +67,7 @@ export function TasksPage() {
               { value: 'board', icon: <AppstoreOutlined />, label: 'Board' },
             ]}
           />
-          {isManager && (
+          {canManage && (
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -100,7 +100,7 @@ export function TasksPage() {
             }))}
             onChange={(projectId?: number) => update({ projectId })}
           />
-          {isManager && (
+          {canViewPortfolio && (
             <Select
               allowClear
               showSearch={{ optionFilterProp: 'label' }}
@@ -150,7 +150,7 @@ export function TasksPage() {
           showProject
           onEdit={openTask}
           onAdd={
-            isManager
+            canManage
               ? (status) => setDrawer({ open: true, status })
               : undefined
           }

@@ -11,8 +11,12 @@ import {
   PROJECT_STATUS_LABELS,
   ProjectHealth,
   ProjectStatus,
+  SAVINGS_STAGE_LABELS,
+  SavingsApprovalStage,
   TASK_STATUS_LABELS,
   TaskStatus,
+  USER_ROLE_LABELS,
+  UserRole,
 } from '@pm/shared';
 import { Badge, Tag } from 'antd';
 import type { ReactNode } from 'react';
@@ -82,6 +86,38 @@ export const PriorityTag = ({ priority }: { priority: Priority }) => (
     icon={PRIORITY_STYLE[priority].icon}
   >
     {PRIORITY_LABELS[priority]}
+  </Tag>
+);
+
+const ROLE_COLORS: Record<UserRole, string> = {
+  [UserRole.Admin]: 'magenta',
+  [UserRole.Manager]: 'gold',
+  [UserRole.FinanceManager]: 'cyan',
+  [UserRole.Ceo]: 'purple',
+  [UserRole.User]: 'blue',
+};
+
+export const RoleTag = ({ role }: { role: UserRole }) => (
+  <Tag color={ROLE_COLORS[role]} style={{ marginInlineEnd: 0 }}>
+    {USER_ROLE_LABELS[role]}
+  </Tag>
+);
+
+const APPROVAL_STAGE_COLORS: Record<SavingsApprovalStage, string> = {
+  [SavingsApprovalStage.NotSent]: 'default',
+  [SavingsApprovalStage.WaitingManager]: 'gold',
+  [SavingsApprovalStage.WaitingFinance]: 'gold',
+  [SavingsApprovalStage.WaitingCeo]: 'gold',
+  [SavingsApprovalStage.Approved]: 'green',
+};
+
+export const ApprovalStageTag = ({
+  stage,
+}: {
+  stage: SavingsApprovalStage;
+}) => (
+  <Tag color={APPROVAL_STAGE_COLORS[stage]} style={{ marginInlineEnd: 0 }}>
+    {SAVINGS_STAGE_LABELS[stage]}
   </Tag>
 );
 

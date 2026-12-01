@@ -2,7 +2,6 @@ import {
   AppstoreOutlined,
   ArrowLeftOutlined,
   BarsOutlined,
-  DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ScheduleOutlined,
@@ -20,7 +19,6 @@ import {
   Col,
   Descriptions,
   Flex,
-  Popconfirm,
   Progress,
   Result,
   Row,
@@ -37,11 +35,13 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { useDeleteProject, useProject, useTasks } from '../api/hooks';
+import { useProject, useTasks } from '../api/hooks';
+import { DeleteProjectButton } from '../components/DeleteProjectButton';
 import { GanttChart } from '../components/GanttChart';
 import { KanbanBoard } from '../components/KanbanBoard';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { ProjectFormDrawer } from '../components/ProjectFormDrawer';
+import { SavingsCard } from '../components/SavingsCard';
 import { TaskFormDrawer } from '../components/TaskFormDrawer';
 import { TaskTable } from '../components/TaskTable';
 import {
@@ -55,13 +55,12 @@ import { durationDays, formatDate, relativeDays } from '../utils/format';
 export function ProjectDetailPage() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
-  const { isManager } = useAuth();
+  const { canManage, canSeeSavings } = useAuth();
   const { data: project, isLoading, error } = useProject(id);
   const { data: tasks = [], isLoading: tasksLoading } = useTasks(
     { projectId: id },
     Number.isFinite(id),
   );
-  const deleteProject = useDeleteProject();
   const [editProject, setEditProject] = useState(false);
   const [taskDrawer, setTaskDrawer] = useState<{
     open: boolean;
@@ -113,7 +112,7 @@ export function ProjectDetailPage() {
             <HealthBadge health={project.health} />
           </Space>
         </Flex>
-        {isManager && (
+        {canManage && (
           <Space wrap>
             <Button
               icon={<EditOutlined />}
@@ -121,20 +120,10 @@ export function ProjectDetailPage() {
             >
               Edit project
             </Button>
-            <Popconfirm
-              title={`Delete ${project.code}?`}
-              description="This also deletes all of its tasks."
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              onConfirm={async () => {
-                await deleteProject.mutateAsync(project.id);
-                navigate('/projects');
-              }}
-            >
-              <Button danger icon={<DeleteOutlined />}>
-                Delete
-              </Button>
-            </Popconfirm>
+            <DeleteProjectButton
+              project={project}
+              onDeleted={() => navigate('/projects')}
+            />
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -159,9 +148,16 @@ export function ProjectDetailPage() {
                   children: <MemberAvatar member={project.manager} />,
                 },
                 {
-                  key: 'client',
-                  label: 'Client',
-                  children: project.client ?? '—',
+                  key: 'department',
+                  label: 'Department',
+                  children: project.department?.name ?? '—',
+                },
+                {
+                  key: 'brands',
+                  label: 'Brands',
+                  children: project.brands.length
+                    ? project.brands.map((b) => <Tag key={b.id}>{b.name}</Tag>)
+                    : '—',
                 },
                 {
                   key: 'start',
@@ -258,6 +254,14 @@ export function ProjectDetailPage() {
         </Col>
       </Row>
 
+      {canSeeSavings && project.savings && (
+        <SavingsCard
+          project={project}
+          savings={project.savings}
+          onEdit={() => setEditProject(true)}
+        />
+      )}
+
       <Card>
         <Tabs
           defaultActiveKey="board"
@@ -270,7 +274,7 @@ export function ProjectDetailPage() {
                 <KanbanBoard
                   tasks={tasks}
                   onEdit={openTask}
-                  onAdd={isManager ? addTask : undefined}
+                  onAdd={canManage ? addTask : undefined}
                 />
               ),
             },

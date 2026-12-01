@@ -1,6 +1,7 @@
 import {
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import { PRIORITY_LABELS, type Task, TaskStatus } from '@pm/shared';
@@ -36,7 +37,7 @@ interface Props {
 export function TaskTable({ tasks, loading, showProject, onEdit }: Props) {
   const updateStatus = useUpdateTaskStatus();
   const deleteTask = useDeleteTask();
-  const { isManager } = useAuth();
+  const { user, canManage } = useAuth();
 
   const columns: ColumnsType<Task> = [
     {
@@ -71,6 +72,7 @@ export function TaskTable({ tasks, loading, showProject, onEdit }: Props) {
           value={status}
           variant="filled"
           style={{ width: 140 }}
+          disabled={!canManage && task.assigneeId !== user?.id}
           prefix={<Badge color={TASK_STATUS_HEX[status]} />}
           options={TASK_STATUS_OPTIONS}
           onChange={(value) =>
@@ -141,14 +143,22 @@ export function TaskTable({ tasks, loading, showProject, onEdit }: Props) {
       align: 'right',
       render: (_, task) => (
         <Space size={0}>
-          <Tooltip title="Edit">
+          <Tooltip
+            title={canManage || task.assigneeId === user?.id ? 'Edit' : 'View'}
+          >
             <Button
               type="text"
-              icon={<EditOutlined />}
+              icon={
+                canManage || task.assigneeId === user?.id ? (
+                  <EditOutlined />
+                ) : (
+                  <EyeOutlined />
+                )
+              }
               onClick={() => onEdit(task)}
             />
           </Tooltip>
-          {isManager && (
+          {canManage && (
             <Popconfirm
               title="Delete this task?"
               description={task.title}

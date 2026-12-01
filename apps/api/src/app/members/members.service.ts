@@ -1,23 +1,34 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  canAssignRole,
+  canEditMember,
   Member,
   MemberWithWorkload,
   TaskStatus,
   toIsoDate,
+  USER_ROLE_LABELS,
   UserRole,
 } from '@pm/shared';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
 import { hashPassword } from '../auth/password';
 import { ProjectEntity } from '../projects/project.entity';
+import { SavingsApprovalEventEntity } from '../savings/savings-approval-event.entity';
 import { TaskEntity } from '../tasks/task.entity';
 import { CreateMemberDto, UpdateMemberDto } from './dto/member.dto';
 import { MemberEntity } from './member.entity';
+
+/** Savings approvals get stuck without an active member in each of these roles. */
+const ROLES_THAT_MUST_STAY_FILLED: UserRole[] = [
+  UserRole.FinanceManager,
+  UserRole.Ceo,
+];
 
 /** Public JSON shape of a member (never includes the password hash). */
 export function toMemberJson(m: MemberEntity): Member {
@@ -107,13 +118,15 @@ export class MembersService {
     return member;
   }
 
-  async create(dto: CreateMemberDto): Promise<Member> {
+  async create(dto: CreateMemberDto, actor: MemberEntity): Promise<Member> {
+    const role = dto.role ?? UserRole.User;
+    this.assertCanAssign(actor, role);
     await this.assertEmailFree(dto.email);
     const { password, ...fields } = dto;
     const member = this.members.create({
       ...fields,
       jobTitle: fields.jobTitle || null,
-      role: fields.role ?? UserRole.User,
+      role,
       passwordHash: password ? await hashPassword(password) : null,
     });
     return toMemberJson(await this.members.save(member));
@@ -122,18 +135,22 @@ export class MembersService {
   async update(
     id: number,
     dto: UpdateMemberDto,
-    currentUserId: number,
+    actor: MemberEntity,
   ): Promise<Member> {
     const member = await this.findOne(id);
-    if (id === currentUserId) {
-      if (dto.role && dto.role !== UserRole.Manager) {
-        throw new BadRequestException(
-          'You cannot remove your own manager role',
-        );
+    this.assertCanEdit(actor, member);
+    if (dto.role) this.assertCanAssign(actor, dto.role);
+    const roleChanges = !!dto.role && dto.role !== member.role;
+    if (id === actor.id) {
+      if (roleChanges) {
+        throw new BadRequestException('You cannot change your own role.');
       }
       if (dto.isActive === false) {
         throw new BadRequestException('You cannot deactivate your own account');
       }
+    }
+    if (roleChanges || dto.isActive === false) {
+      await this.assertNotLastActiveInRole(member);
     }
     if (dto.email && dto.email !== member.email) {
       await this.assertEmailFree(dto.email);
@@ -144,16 +161,65 @@ export class MembersService {
     return toMemberJson(await this.members.save(member));
   }
 
-  async remove(id: number, currentUserId: number): Promise<void> {
-    if (id === currentUserId) {
+  async remove(id: number, actor: MemberEntity): Promise<void> {
+    if (id === actor.id) {
       throw new BadRequestException('You cannot delete your own account');
     }
-    await this.findOne(id);
+    const member = await this.findOne(id);
+    this.assertCanEdit(actor, member);
+    await this.assertNotLastActiveInRole(member);
     await this.dataSource.transaction(async (em) => {
       await em.update(TaskEntity, { assigneeId: id }, { assigneeId: null });
       await em.update(ProjectEntity, { managerId: id }, { managerId: null });
+      // No foreign keys on these two: clear them so no id points at a deleted member.
+      await em.update(
+        ProjectEntity,
+        { savingsSentById: id },
+        { savingsSentById: null },
+      );
+      await em.update(
+        SavingsApprovalEventEntity,
+        { memberId: id },
+        { memberId: null },
+      );
       await em.delete(MemberEntity, { id });
     });
+  }
+
+  private assertCanAssign(actor: MemberEntity, role: UserRole) {
+    if (!canAssignRole(actor.role, role)) {
+      throw new ForbiddenException(
+        'Only an Admin can give the Admin, Finance Manager or CEO role.',
+      );
+    }
+  }
+
+  private assertCanEdit(actor: MemberEntity, member: MemberEntity) {
+    if (!canEditMember(actor.role, member.role)) {
+      throw new ForbiddenException(
+        'Only an Admin can change Admin, Finance Manager or CEO accounts.',
+      );
+    }
+  }
+
+  /** Call before deactivating, deleting or changing the role of `member`. */
+  private async assertNotLastActiveInRole(member: MemberEntity) {
+    if (
+      !member.isActive ||
+      !ROLES_THAT_MUST_STAY_FILLED.includes(member.role)
+    ) {
+      return;
+    }
+    const othersInRole = await this.members.existsBy({
+      role: member.role,
+      isActive: true,
+      id: Not(member.id),
+    });
+    if (!othersInRole) {
+      throw new BadRequestException(
+        `This is the only active ${USER_ROLE_LABELS[member.role]}. Add another one first.`,
+      );
+    }
   }
 
   private async assertEmailFree(email: string) {

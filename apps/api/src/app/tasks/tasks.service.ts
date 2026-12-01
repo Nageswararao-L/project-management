@@ -6,11 +6,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  canManage,
+  canViewPortfolio,
   OwnTaskUpdate,
   Task,
   TaskStatus,
   toIsoDate,
-  UserRole,
 } from '@pm/shared';
 import { Repository } from 'typeorm';
 import { assertDateRange } from '../common/validation';
@@ -26,8 +27,6 @@ const USER_EDITABLE_FIELDS: string[] = [
   'progress',
 ] satisfies (keyof OwnTaskUpdate)[];
 
-const isManager = (member: MemberEntity) => member.role === UserRole.Manager;
-
 @Injectable()
 export class TasksService {
   constructor(
@@ -39,7 +38,7 @@ export class TasksService {
     private readonly members: Repository<MemberEntity>,
   ) {}
 
-  /** Users (non-managers) only ever see tasks assigned to them. */
+  /** Users (no portfolio view) only ever see tasks assigned to them. */
   async findAll(
     query: TaskQueryDto = {},
     viewer?: MemberEntity,
@@ -56,7 +55,7 @@ export class TasksService {
     if (query.projectId) {
       qb.andWhere('t.projectId = :projectId', { projectId: query.projectId });
     }
-    if (viewer && !isManager(viewer)) {
+    if (viewer && !canViewPortfolio(viewer.role)) {
       qb.andWhere('t.assigneeId = :viewerId', { viewerId: viewer.id });
     }
     if (query.assigneeId) {
@@ -123,7 +122,13 @@ export class TasksService {
     viewer?: MemberEntity,
   ): Promise<Task> {
     const task = await this.getEntity(id, viewer);
-    if (viewer && !isManager(viewer)) {
+    if (viewer && !canManage(viewer.role)) {
+      // Finance Managers and CEOs can load any task, so check the assignee here.
+      if (task.assigneeId !== viewer.id) {
+        throw new ForbiddenException(
+          "Only managers can change other people's tasks.",
+        );
+      }
       const notAllowed = Object.keys(dto).filter(
         (key) => !USER_EDITABLE_FIELDS.includes(key),
       );
@@ -176,7 +181,9 @@ export class TasksService {
     // Hide other people's tasks from users entirely.
     if (
       !task ||
-      (viewer && !isManager(viewer) && task.assigneeId !== viewer.id)
+      (viewer &&
+        !canViewPortfolio(viewer.role) &&
+        task.assigneeId !== viewer.id)
     ) {
       throw new NotFoundException(`Task #${id} not found`);
     }

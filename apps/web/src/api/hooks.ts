@@ -1,4 +1,6 @@
 import type {
+  CatalogInput,
+  CatalogItem,
   DashboardSummary,
   MemberInput,
   MemberWithWorkload,
@@ -8,6 +10,8 @@ import type {
   ProjectHealth,
   ProjectInput,
   ProjectStatus,
+  SavingsApprovalEvent,
+  SavingsApprovalStage,
   Task,
   TaskInput,
   TaskStatus,
@@ -23,6 +27,11 @@ export interface ProjectFilters {
   priority?: Priority[];
   health?: ProjectHealth[];
   managerId?: number;
+  departmentId?: number;
+  brandId?: number;
+  approvalStage?: SavingsApprovalStage[];
+  /** Only projects whose savings the signed-in member can approve or reject now. */
+  waitingForMe?: boolean;
 }
 
 export interface TaskFilters {
@@ -78,19 +87,29 @@ export const useTasks = (filters: TaskFilters = {}, enabled = true) =>
     enabled,
   });
 
-/** Team list; only managers may load it (users get an empty list). */
+/** Savings approval events of a project, newest first. Pass `canSeeSavings` as `enabled`. */
+export const useSavingsHistory = (projectId: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ['savings-history', projectId],
+    queryFn: () =>
+      get<SavingsApprovalEvent[]>(`/projects/${projectId}/savings/history`),
+    enabled: enabled && Number.isFinite(projectId),
+  });
+
+/** Team list; only roles that see the whole portfolio may load it. */
 export function useMembers() {
-  const { isManager } = useAuth();
+  const { canViewPortfolio } = useAuth();
   return useQuery({
     queryKey: ['members'],
     queryFn: () => get<MemberWithWorkload[]>('/members'),
-    enabled: isManager,
+    enabled: canViewPortfolio,
   });
 }
 
 /**
  * Mutation that refreshes every cached list afterwards (stats such as progress,
- * health and workload depend on several resources) and reports errors.
+ * health and workload depend on several resources) and reports errors. Failures
+ * refresh too, so a page that was out of date shows the current state.
  */
 function useApiMutation<TVars, TResult>(
   fn: (vars: TVars) => Promise<TResult>,
@@ -106,6 +125,7 @@ function useApiMutation<TVars, TResult>(
     },
     onError: (error) => {
       message.error(errorMessage(error));
+      return queryClient.invalidateQueries();
     },
   });
 }
@@ -124,6 +144,42 @@ export const useDeleteProject = () =>
   useApiMutation(
     (id: number) => http.delete(`/projects/${id}`),
     'Project deleted',
+  );
+
+/**
+ * A savings action on project `id`. `stage` is the stage the page shows: when the
+ * savings have moved on since, the API refuses with 409 and the page refreshes.
+ */
+interface SavingsAction {
+  id: number;
+  stage: SavingsApprovalStage;
+}
+
+export const useSendSavings = () =>
+  useApiMutation(
+    ({ id, stage }: SavingsAction) =>
+      http
+        .post<Project>(`/projects/${id}/savings/send`, { stage })
+        .then((r) => r.data),
+    'Savings sent for approval',
+  );
+
+export const useApproveSavings = () =>
+  useApiMutation(
+    ({ id, stage }: SavingsAction) =>
+      http
+        .post<Project>(`/projects/${id}/savings/approve`, { stage })
+        .then((r) => r.data),
+    'Savings approved',
+  );
+
+export const useRejectSavings = () =>
+  useApiMutation(
+    ({ id, stage, reason }: SavingsAction & { reason: string }) =>
+      http
+        .post<Project>(`/projects/${id}/savings/reject`, { stage, reason })
+        .then((r) => r.data),
+    'Savings rejected',
   );
 
 export const useSaveTask = () =>
@@ -171,3 +227,39 @@ export const useDeleteMember = () =>
     (id: number) => http.delete(`/members/${id}`),
     'Team member removed',
   );
+
+export function useDepartments() {
+  return useQuery({
+    queryKey: ['departments'],
+    queryFn: () => get<CatalogItem[]>('/departments'),
+  });
+}
+
+export function useBrands() {
+  return useQuery({
+    queryKey: ['brands'],
+    queryFn: () => get<CatalogItem[]>('/brands'),
+  });
+}
+
+const saveCatalogItem =
+  (path: string) =>
+  ({ id, ...data }: { id?: number } & CatalogInput) =>
+    (id ? http.patch(`${path}/${id}`, data) : http.post(path, data)).then(
+      (r) => r.data,
+    );
+
+export const useSaveDepartment = () =>
+  useApiMutation(saveCatalogItem('/departments'), 'Department saved');
+
+export const useSaveBrand = () =>
+  useApiMutation(saveCatalogItem('/brands'), 'Brand saved');
+
+export const useDeleteDepartment = () =>
+  useApiMutation(
+    (id: number) => http.delete(`/departments/${id}`),
+    'Department deleted',
+  );
+
+export const useDeleteBrand = () =>
+  useApiMutation((id: number) => http.delete(`/brands/${id}`), 'Brand deleted');

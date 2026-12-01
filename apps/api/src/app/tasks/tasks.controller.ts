@@ -11,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, ManagerOnly } from '../auth/decorators';
+import { CanManage, CurrentUser } from '../auth/decorators';
 import { MemberEntity } from '../members/member.entity';
 import {
   CreateTaskDto,
@@ -40,7 +40,7 @@ export class TasksController {
     return this.service.findOne(id, user);
   }
 
-  @ManagerOnly()
+  @CanManage()
   @Post()
   create(@Body() dto: CreateTaskDto) {
     return this.service.create(dto);
@@ -64,7 +64,7 @@ export class TasksController {
     return this.service.updateStatus(id, dto.status, user);
   }
 
-  @ManagerOnly()
+  @CanManage()
   @Delete(':id')
   @HttpCode(204)
   remove(@Param('id', ParseIntPipe) id: number) {

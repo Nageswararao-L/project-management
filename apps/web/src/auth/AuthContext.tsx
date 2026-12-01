@@ -1,8 +1,10 @@
 import {
+  canManage,
+  canSeeSavings,
+  canViewPortfolio,
   type LoginInput,
   type LoginResponse,
   type Member,
-  UserRole,
 } from '@pm/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,7 +27,11 @@ interface AuthState {
   user: Member | null;
   /** True while an existing session is being restored on page load. */
   loading: boolean;
-  isManager: boolean;
+  /** Create, edit and delete projects, tasks and members. */
+  canManage: boolean;
+  /** See every project, task and member rather than only one's own. */
+  canViewPortfolio: boolean;
+  canSeeSavings: boolean;
   login: (input: LoginInput) => Promise<void>;
   logout: () => void;
 }
@@ -67,7 +73,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
-      isManager: user?.role === UserRole.Manager,
+      canManage: !!user && canManage(user.role),
+      canViewPortfolio: !!user && canViewPortfolio(user.role),
+      canSeeSavings: !!user && canSeeSavings(user.role),
       login,
       logout,
     }),

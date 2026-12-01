@@ -1,6 +1,5 @@
 import {
   BarsOutlined,
-  DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ScheduleOutlined,
@@ -8,6 +7,7 @@ import {
 } from '@ant-design/icons';
 import {
   CLOSED_PROJECT_STATUSES,
+  formatUsd,
   PRIORITY_LABELS,
   type Project,
   ProjectStatus,
@@ -17,12 +17,12 @@ import {
   Card,
   Flex,
   Input,
-  Popconfirm,
   Progress,
   Segmented,
   Select,
   Space,
   Table,
+  Tag,
   Tooltip,
   Typography,
 } from 'antd';
@@ -31,15 +31,18 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   type ProjectFilters,
-  useDeleteProject,
+  useBrands,
+  useDepartments,
   useMembers,
   useProjects,
 } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
+import { DeleteProjectButton } from '../components/DeleteProjectButton';
 import { GanttChart } from '../components/GanttChart';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { ProjectFormDrawer } from '../components/ProjectFormDrawer';
 import {
+  ApprovalStageTag,
   HEALTH_OPTIONS,
   HealthBadge,
   PRIORITY_OPTIONS,
@@ -49,14 +52,19 @@ import {
   ProjectStatusTag,
 } from '../components/tags';
 import dayjs from 'dayjs';
-import { durationDays, formatDate, relativeDays } from '../utils/format';
+import {
+  durationDays,
+  formatDate,
+  formatHours,
+  relativeDays,
+} from '../utils/format';
 import { useDebounced } from '../utils/useDebounced';
 
 const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS);
 
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const { isManager } = useAuth();
+  const { canManage, canViewPortfolio, canSeeSavings } = useAuth();
   const [filters, setFilters] = useState<ProjectFilters>({});
   const [view, setView] = useState<'table' | 'timeline'>('table');
   const [drawer, setDrawer] = useState<{ open: boolean; project?: Project }>({
@@ -69,10 +77,43 @@ export function ProjectsPage() {
     search: debouncedSearch,
   });
   const { data: members = [] } = useMembers();
-  const deleteProject = useDeleteProject();
+  const { data: departments = [] } = useDepartments();
+  const { data: brands = [] } = useBrands();
 
   const update = (patch: Partial<ProjectFilters>) =>
     setFilters((f) => ({ ...f, ...patch }));
+
+  const savingsColumns: ColumnsType<Project> = [
+    {
+      key: 'savedPerMonth',
+      title: 'Saved / month',
+      width: 160,
+      render: (_, p) => {
+        const calc = p.savings?.calc;
+        if (!calc) return '—';
+        const { savedHoursPerMonth: h, savedCostPerMonth: cost } = calc;
+        return (
+          <Space size={4} separator="·">
+            <Typography.Text type={h < 0 ? 'danger' : undefined}>
+              {formatHours(h)}
+            </Typography.Text>
+            {cost !== null && (
+              <Typography.Text type={cost < 0 ? 'danger' : undefined}>
+                {formatUsd(cost)}
+              </Typography.Text>
+            )}
+          </Space>
+        );
+      },
+    },
+    {
+      key: 'approval',
+      title: 'Approval',
+      width: 140,
+      render: (_, p) =>
+        p.savings ? <ApprovalStageTag stage={p.savings.stage} /> : '—',
+    },
+  ];
 
   const allColumns: ColumnsType<Project> = [
     {
@@ -86,10 +127,19 @@ export function ProjectsPage() {
           <Typography.Text strong>{name}</Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {p.code}
-            {p.client && ` · ${p.client}`}
+            {p.department && ` · ${p.department.name}`}
           </Typography.Text>
         </Flex>
       ),
+    },
+    {
+      title: 'Brands',
+      key: 'brands',
+      width: 180,
+      render: (_, p) =>
+        p.brands.length
+          ? p.brands.map((b) => <Tag key={b.id}>{b.name}</Tag>)
+          : '—',
     },
     {
       title: 'Manager',
@@ -164,6 +214,7 @@ export function ProjectsPage() {
         </Tooltip>
       ),
     },
+    ...(canSeeSavings ? savingsColumns : []),
     {
       key: 'actions',
       width: 90,
@@ -178,20 +229,12 @@ export function ProjectsPage() {
               onClick={() => setDrawer({ open: true, project: p })}
             />
           </Tooltip>
-          <Popconfirm
-            title={`Delete ${p.code}?`}
-            description="This also deletes all of its tasks."
-            okText="Delete"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => deleteProject.mutateAsync(p.id)}
-          >
-            <Button type="text" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          <DeleteProjectButton project={p} compact />
         </Space>
       ),
     },
   ];
-  const columns = isManager
+  const columns = canManage
     ? allColumns
     : allColumns.filter((c) => c.key !== 'actions');
 
@@ -199,7 +242,7 @@ export function ProjectsPage() {
     <Flex vertical gap={16}>
       <Flex justify="space-between" align="center" wrap gap={8}>
         <Typography.Title level={3} style={{ margin: 0 }}>
-          {isManager ? 'Projects' : 'My projects'}
+          {canViewPortfolio ? 'Projects' : 'My projects'}
         </Typography.Title>
         <Space wrap>
           <Segmented
@@ -214,7 +257,7 @@ export function ProjectsPage() {
               },
             ]}
           />
-          {isManager && (
+          {canManage && (
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -231,7 +274,7 @@ export function ProjectsPage() {
           <Input
             allowClear
             prefix={<SearchOutlined />}
-            placeholder="Search code, name or client"
+            placeholder="Search code, name, department or brand"
             style={{ width: 260 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -271,6 +314,22 @@ export function ProjectsPage() {
             options={members.map((m) => ({ value: m.id, label: m.name }))}
             onChange={(managerId?: number) => update({ managerId })}
           />
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Department"
+            style={{ minWidth: 180 }}
+            options={departments.map((d) => ({ value: d.id, label: d.name }))}
+            onChange={(departmentId?: number) => update({ departmentId })}
+          />
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="Brand"
+            style={{ minWidth: 160 }}
+            options={brands.map((b) => ({ value: b.id, label: b.name }))}
+            onChange={(brandId?: number) => update({ brandId })}
+          />
         </Flex>
       </Card>
 
@@ -280,7 +339,7 @@ export function ProjectsPage() {
           columns={columns}
           dataSource={projects}
           loading={isLoading}
-          scroll={{ x: 1200 }}
+          scroll={{ x: canSeeSavings ? 1680 : 1380 }}
           pagination={{ pageSize: 20, hideOnSinglePage: true }}
           onRow={(p) => ({
             onClick: () => navigate(`/projects/${p.id}`),
